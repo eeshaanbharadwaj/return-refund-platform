@@ -1,0 +1,65 @@
+package com.capsule.returnrefund.service;
+
+import com.capsule.returnrefund.dto.CreateReturnRequest;
+import com.capsule.returnrefund.dto.UpdateStatusRequest;
+import com.capsule.returnrefund.exception.ReturnNotFoundException;
+import com.capsule.returnrefund.model.ReturnRequest;
+import com.capsule.returnrefund.model.ReturnStage;
+import com.capsule.returnrefund.repository.ReturnRequestRepository;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * Service (business-logic) layer.
+ *
+ * The controller stays thin and delegates all the real work here: turning a
+ * request DTO into an entity, saving it, fetching records and updating status.
+ * We use constructor injection so the repository is easy to mock in tests.
+ */
+@Service
+public class ReturnRequestService {
+
+    private final ReturnRequestRepository repository;
+
+    // Constructor injection: Spring passes in the repository automatically.
+    public ReturnRequestService(ReturnRequestRepository repository) {
+        this.repository = repository;
+    }
+
+    /** Create a new return request. Sets the initial stage and requested date. */
+    public ReturnRequest createReturnRequest(CreateReturnRequest input) {
+        ReturnRequest returnRequest = new ReturnRequest();
+        returnRequest.setOrderId(input.getOrderId());
+        returnRequest.setItemId(input.getItemId());
+        returnRequest.setItemName(input.getItemName());
+        returnRequest.setReason(input.getReason());
+        returnRequest.setAmount(input.getAmount());
+
+        // Backend decides these values, not the client.
+        returnRequest.setStage(ReturnStage.REQUESTED);
+        returnRequest.setRequestedAt(LocalDate.now());
+
+        return repository.save(returnRequest);
+    }
+
+    /** Return every return request in the database. */
+    public List<ReturnRequest> getAllReturnRequests() {
+        return repository.findAll();
+    }
+
+    /** Find one return request by id, or throw a 404-friendly exception. */
+    public ReturnRequest getReturnRequestById(Long id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new ReturnNotFoundException(id));
+    }
+
+    /** Update the stage/status of an existing return request. */
+    public ReturnRequest updateStatus(Long id, UpdateStatusRequest input) {
+        // Reuse the lookup above so we get the same not-found behaviour.
+        ReturnRequest existing = getReturnRequestById(id);
+        existing.setStage(input.getStage());
+        return repository.save(existing);
+    }
+}

@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Return & Refund Platform — Backend (Spring Boot)
 
 A simple, beginner-friendly REST API for the Return & Refund capsule project.
@@ -249,3 +250,6 @@ React (Vite, :5173)  ──HTTP/JSON──►  Spring Boot API (:8080)  ──�
 4. **Validation** — `@Valid` + annotations reject bad input automatically.
 5. **Error handling** — one global handler returns clean JSON errors (404 / 400).
 6. **H2** — no database install needed; view live data at `/h2-console`.
+=======
+backend files here
+>>>>>>> 9b7e4594581b5becac1e777e515ceea7c2ee6543

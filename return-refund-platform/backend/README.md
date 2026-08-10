@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # Return & Refund Platform — Backend (Spring Boot)
 
 A simple, beginner-friendly REST API for the Return & Refund capsule project.

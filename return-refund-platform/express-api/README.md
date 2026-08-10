@@ -1,4 +1,4 @@
-# Return & Refund Platform — Express API
+# Return & Refund Platform - Express API
 
 Node.js + Express REST API for the Return & Refund capsule project. Runs standalone with in-memory data or proxies to the Spring Boot + H2 backend.
 

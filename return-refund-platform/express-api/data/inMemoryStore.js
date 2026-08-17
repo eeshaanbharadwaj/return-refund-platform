@@ -36,7 +36,7 @@ function seedSampleData() {
     },
   ];
 
-  console.log('[InMemoryStore] Seeded sample return requests:', returns.length);
+  // Sample data seeded quietly on startup
 }
 
 /** @param {Date} date */

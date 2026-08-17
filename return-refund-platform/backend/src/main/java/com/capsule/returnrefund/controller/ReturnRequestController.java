@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.CrossOrigin;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -75,5 +76,15 @@ public class ReturnRequestController {
     public ReturnRequest updateStatus(@PathVariable Long id,
                                       @Valid @RequestBody UpdateStatusRequest request) {
         return service.updateStatus(id, request);
+    }
+
+    /**
+     * DELETE /api/returns/{id}
+     * Delete a specific return request. Returns 204 No Content on success.
+     */
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteReturn(@PathVariable Long id) {
+        service.deleteReturnRequest(id);
+        return ResponseEntity.noContent().build();
     }
 }

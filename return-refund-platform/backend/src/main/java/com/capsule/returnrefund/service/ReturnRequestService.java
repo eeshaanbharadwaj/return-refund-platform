@@ -62,4 +62,10 @@ public class ReturnRequestService {
         existing.setStage(input.getStage());
         return repository.save(existing);
     }
+
+    /** Delete an existing return request by its identifier. */
+    public void deleteReturnRequest(Long id) {
+        ReturnRequest existing = getReturnRequestById(id);
+        repository.delete(existing);
+    }
 }

@@ -66,15 +66,12 @@ app.use(errorHandler);
 // ---------------------------------------------------------------------------
 
 app.listen(config.port, () => {
-  console.log('='.repeat(60));
-  console.log('  Return & Refund Platform — Express API');
-  console.log('='.repeat(60));
-  console.log(`  Listening on  http://localhost:${config.port}`);
-  console.log(`  Health      http://localhost:${config.port}/health`);
-  console.log(`  Returns API http://localhost:${config.port}/api/returns`);
-  console.log(`  Mode        ${config.useSpringBoot ? 'Spring Boot proxy → ' + config.springBootUrl : 'In-memory (standalone)'}`);
-  console.log(`  CORS origin ${config.corsOrigin}`);
-  console.log('='.repeat(60));
+  console.log('\n========================================');
+  console.log('   Express API Server is Running! ');
+  console.log('========================================');
+  console.log(`  URL   : http://localhost:${config.port}`);
+  console.log(`  Status: Active & Ready`);
+  console.log('========================================\n');
 });
 
 export default app;

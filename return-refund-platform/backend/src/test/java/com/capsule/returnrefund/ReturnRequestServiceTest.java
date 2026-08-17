@@ -5,6 +5,7 @@ import com.capsule.returnrefund.exception.ReturnNotFoundException;
 import com.capsule.returnrefund.model.ReturnRequest;
 import com.capsule.returnrefund.model.ReturnStage;
 import com.capsule.returnrefund.repository.ReturnRequestRepository;
+import com.capsule.returnrefund.service.ReturnAuditTrailService;
 import com.capsule.returnrefund.service.ReturnRequestService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,9 @@ class ReturnRequestServiceTest {
 
     @Mock
     private ReturnRequestRepository repository;
+
+    @Mock
+    private ReturnAuditTrailService auditTrailService;
 
     @InjectMocks
     private ReturnRequestService service;
@@ -89,11 +93,15 @@ class ReturnRequestServiceTest {
         when(repository.findById(1L)).thenReturn(Optional.of(existing));
         when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        ReturnRequest result = service.updateStatus(1L, new com.capsule.returnrefund.dto.UpdateStatusRequest());
-        result.setStage(ReturnStage.RECEIVED);
+        com.capsule.returnrefund.dto.UpdateStatusRequest update =
+                new com.capsule.returnrefund.dto.UpdateStatusRequest();
+        update.setStage(ReturnStage.RECEIVED);
+
+        ReturnRequest result = service.updateStatus(1L, update);
 
         assertEquals(ReturnStage.RECEIVED, result.getStage());
         verify(repository).save(any(ReturnRequest.class));
+        verify(auditTrailService).logStatusUpdated(any(ReturnRequest.class), eq(ReturnStage.REQUESTED), eq(ReturnStage.RECEIVED));
     }
 
     @Test

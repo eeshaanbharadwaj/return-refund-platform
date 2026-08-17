@@ -22,10 +22,13 @@ import java.util.List;
 public class ReturnRequestService {
 
     private final ReturnRequestRepository repository;
+    private final ReturnAuditTrailService auditTrailService;
 
     // Constructor injection: Spring passes in the repository automatically.
-    public ReturnRequestService(ReturnRequestRepository repository) {
+    public ReturnRequestService(ReturnRequestRepository repository,
+                                ReturnAuditTrailService auditTrailService) {
         this.repository = repository;
+        this.auditTrailService = auditTrailService;
     }
 
     /** Create a new return request. Sets the initial stage and requested date. */
@@ -41,7 +44,9 @@ public class ReturnRequestService {
         returnRequest.setStage(ReturnStage.REQUESTED);
         returnRequest.setRequestedAt(LocalDate.now());
 
-        return repository.save(returnRequest);
+        ReturnRequest saved = repository.save(returnRequest);
+        auditTrailService.logCreated(saved);
+        return saved;
     }
 
     /** Return every return request in the database. */
@@ -59,13 +64,24 @@ public class ReturnRequestService {
     public ReturnRequest updateStatus(Long id, UpdateStatusRequest input) {
         // Reuse the lookup above so we get the same not-found behaviour.
         ReturnRequest existing = getReturnRequestById(id);
+        ReturnStage previousStage = existing.getStage();
         existing.setStage(input.getStage());
-        return repository.save(existing);
+        ReturnRequest saved = repository.save(existing);
+        auditTrailService.logStatusUpdated(saved, previousStage, input.getStage());
+        return saved;
     }
 
     /** Delete an existing return request by its identifier. */
     public void deleteReturnRequest(Long id) {
         ReturnRequest existing = getReturnRequestById(id);
+        auditTrailService.logDeleted(existing);
         repository.delete(existing);
+    }
+
+    /** Get the audit timeline events for one return request. */
+    public List<com.capsule.returnrefund.model.ReturnAuditEvent> getAuditEvents(Long id) {
+        // Keep 404 behavior consistent if the return itself does not exist.
+        getReturnRequestById(id);
+        return auditTrailService.getEvents(id);
     }
 }

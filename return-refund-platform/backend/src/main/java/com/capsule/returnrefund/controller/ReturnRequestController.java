@@ -2,6 +2,7 @@ package com.capsule.returnrefund.controller;
 
 import com.capsule.returnrefund.dto.CreateReturnRequest;
 import com.capsule.returnrefund.dto.UpdateStatusRequest;
+import com.capsule.returnrefund.model.ReturnAuditEvent;
 import com.capsule.returnrefund.model.ReturnRequest;
 import com.capsule.returnrefund.service.ReturnRequestService;
 import jakarta.validation.Valid;
@@ -66,6 +67,15 @@ public class ReturnRequestController {
     @GetMapping("/{id}")
     public ReturnRequest getById(@PathVariable Long id) {
         return service.getReturnRequestById(id);
+    }
+
+    /**
+     * GET /api/returns/{id}/events
+     * Returns audit timeline entries stored in MongoDB for this return.
+     */
+    @GetMapping("/{id}/events")
+    public List<ReturnAuditEvent> getAuditEvents(@PathVariable Long id) {
+        return service.getAuditEvents(id);
     }
 
     /**

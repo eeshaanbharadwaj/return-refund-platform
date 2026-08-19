@@ -1,254 +1,240 @@
-# Return & Refund Platform — Backend (Spring Boot)
+# Return & Refund Platform — Backend
 
-A simple, beginner-friendly REST API for the Return & Refund capsule project.
-Built with **Spring Boot**, **Spring Data JPA**, and an in-memory **H2 database**.
+This backend provides the REST API for the return and refund platform. It is built with Spring Boot and uses MongoDB Community Edition as the source of truth for return records and audit events.
 
 ---
 
 ## 1. Tech Stack
 
-| Layer            | Technology            | Why                                          |
-|------------------|-----------------------|----------------------------------------------|
-| Language         | Java 17               | Modern LTS Java                              |
-| Framework        | Spring Boot 3.3       | Rapid REST API development                   |
-| Data access      | Spring Data JPA       | CRUD without writing SQL                      |
-| Database         | H2 (in-memory)        | Zero setup, resets on restart, great for demos |
-| Build tool       | Maven                 | Dependency management + run/build            |
+| Layer | Technology | Purpose |
+|---|---|---|
+| Language | Java 17 | Modern backend runtime |
+| Framework | Spring Boot 3.3.4 | REST API and application runtime |
+| Database | MongoDB Community | Persistent document storage |
+| API layer | Spring Web | Controllers and REST endpoints |
+| Validation | Jakarta Bean Validation | Request validation |
+| Build tool | Maven | Dependency management and build |
+| Testing | JUnit 5, Mockito, MockMvc, Spring Boot Test | Unit, API and integration testing |
 
 ---
 
-## 2. Folder Structure
+## 2. Current Architecture
+
+The backend is designed as a layered application:
 
 ```
+Frontend / UI
+    ↓
+Express API (optional middleware)
+    ↓
+Spring Boot REST API
+    ↓
+MongoDB Database
+```
+
+The app handles the full lifecycle of a return:
+- create return request
+- receive item
+- inspect item
+- approve or reject refund
+- view operations analytics
+- track audit timeline
+
+---
+
+## 3. MongoDB Configuration
+
+The MongoDB database is configured in `src/main/resources/application.properties`:
+
+```properties
+spring.data.mongodb.uri=${SPRING_DATA_MONGODB_URI:mongodb://localhost:27017/return_refund_db}
+spring.data.mongodb.database=${SPRING_DATA_MONGODB_DATABASE:return_refund_db}
+```
+
+This means:
+- MongoDB is running locally on `localhost:27017`
+- the database used by the project is `return_refund_db`
+- the app uses MongoDB Community Edition as the only persistent data store
+
+---
+
+## 4. Main Project Structure
+
+```text
 backend/
-├── pom.xml                       # Maven dependencies & build config
-└── src/main
-    ├── java/com/capsule/returnrefund
-    │   ├── ReturnRefundApplication.java     # App entry point (main method)
-    │   ├── config/
-    │   │   └── DataSeeder.java              # Loads sample data on startup
-    │   ├── controller/
-    │   │   └── ReturnRequestController.java # REST endpoints (web layer)
-    │   ├── service/
-    │   │   └── ReturnRequestService.java    # Business logic
-    │   ├── repository/
-    │   │   └── ReturnRequestRepository.java # Database access (JPA)
-    │   ├── model/
-    │   │   ├── ReturnRequest.java           # JPA entity (DB table)
-    │   │   └── ReturnStage.java             # Enum of lifecycle stages
-    │   ├── dto/
-    │   │   ├── CreateReturnRequest.java     # Incoming JSON for create
-    │   │   └── UpdateStatusRequest.java     # Incoming JSON for status update
-    │   └── exception/
-    │       ├── ReturnNotFoundException.java # Custom 404 exception
-    │       └── GlobalExceptionHandler.java  # Clean error JSON responses
-    └── resources/
-        └── application.properties           # Port, H2 & JPA config
-```
-
-### How the layers talk to each other
-
-```
-HTTP Request
-   │
-   ▼
-Controller  ──►  Service  ──►  Repository  ──►  H2 Database
-(REST)          (logic)        (JPA/SQL)
+├── pom.xml
+├── README.md
+├── src/
+│   ├── main/
+│   │   ├── java/com/capsule/returnrefund/
+│   │   │   ├── controller/
+│   │   │   ├── dto/
+│   │   │   ├── exception/
+│   │   │   ├── model/
+│   │   │   ├── repository/
+│   │   │   ├── service/
+│   │   │   └── ReturnRefundApplication.java
+│   │   └── resources/
+│   │       └── application.properties
+│   └── test/java/com/capsule/returnrefund/
+│       ├── ReturnRequestServiceMockitoTest.java
+│       ├── ReturnRequestServiceIntegrationTest.java
+│       └── ReturnRequestControllerApiTest.java
+└── target/
 ```
 
 ---
 
-## 3. How to Run
+## 5. Core MongoDB Models
+
+### ReturnRequest
+The main return record is stored as a MongoDB document.
+
+```java
+@Document(collection = "return_requests")
+public class ReturnRequest {
+    @Id
+    private String id;
+    private String orderId;
+    private String itemId;
+    private String itemName;
+    private String reason;
+    private LocalDate requestedAt;
+    private ReturnStage stage;
+    private Double amount;
+}
+```
+
+This means each return request becomes a MongoDB document and is saved in the `return_requests` collection.
+
+### ReturnAuditEvent
+Each status change or workflow update is stored as an audit event.
+
+```java
+@Document(collection = "return_audit_events")
+public class ReturnAuditEvent {
+    @Id
+    private String id;
+    private String returnRequestId;
+    private String eventType;
+    private ReturnStage stage;
+    private LocalDateTime occurredAt;
+}
+```
+
+This allows the app to keep a timeline of events for every return request.
+
+---
+
+## 6. Repository and Persistence Layer
+
+The repository layer uses Spring Data MongoDB:
+
+```java
+@Repository
+public interface ReturnRequestRepository extends MongoRepository<ReturnRequest, String> {
+}
+```
+
+This gives built-in CRUD support for:
+- save
+- findAll
+- findById
+- delete
+- update operations
+
+---
+
+## 7. How the App Works
+
+When the frontend sends a request:
+
+1. The controller receives the HTTP request.
+2. The service processes the business logic.
+3. The repository saves or fetches the MongoDB document.
+4. The response is returned as JSON to the frontend.
+
+Example flow:
+
+```text
+Customer submits return
+  -> Controller receives POST /api/returns
+  -> Service creates ReturnRequest object
+  -> repository.save() stores document in MongoDB
+  -> JSON response is returned to the client
+```
+
+---
+
+## 8. API Endpoints
+
+Base URL:
+
+```text
+http://localhost:8080/api/returns
+```
+
+### Main endpoints
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/returns` | Create a return request |
+| GET | `/api/returns` | Get all return requests |
+| GET | `/api/returns/{id}` | Get a single return |
+| PUT | `/api/returns/{id}/status` | Update return status |
+| PUT | `/api/returns/{id}/inspection` | Record inspection result |
+| PUT | `/api/returns/{id}/decision` | Approve or reject refund |
+| GET | `/api/returns/inspection-queue` | Get inspection queue |
+| GET | `/api/returns/analyst/dashboard` | Get analyst dashboard data |
+| GET | `/api/returns/operations/analytics` | Get operations analytics |
+
+---
+
+## 9. Running the Backend
+
+From the project root:
 
 ```bash
-# from the backend/ folder
+cd backend
 mvn spring-boot:run
 ```
 
-The API starts at **http://localhost:8080**.
+The backend runs on:
 
-- H2 console (view the data live): **http://localhost:8080/h2-console**
-  - JDBC URL: `jdbc:h2:mem:returndb`
-  - User: `sa` — Password: *(leave blank)*
-
----
-
-## 4. REST API Reference
-
-Base URL: `http://localhost:8080/api/returns`
-
-| Method | Endpoint                 | Description                |
-|--------|--------------------------|----------------------------|
-| POST   | `/api/returns`           | Create a return request    |
-| GET    | `/api/returns`           | Get all return requests    |
-| GET    | `/api/returns/{id}`      | Get one return request     |
-| PUT    | `/api/returns/{id}/status` | Update the return status  |
-
-### 4.1 Create Return Request
-**POST** `/api/returns`
-
-Request body:
-```json
-{
-  "orderId": "ORD-1005",
-  "itemId": "ITEM-3",
-  "itemName": "Bluetooth Speaker",
-  "reason": "not_as_described",
-  "amount": 45.50
-}
-```
-
-Response `201 Created`:
-```json
-{
-  "id": 3,
-  "orderId": "ORD-1005",
-  "itemId": "ITEM-3",
-  "itemName": "Bluetooth Speaker",
-  "reason": "not_as_described",
-  "requestedAt": "2026-08-06",
-  "stage": "REQUESTED",
-  "amount": 45.50
-}
-```
-
-### 4.2 Get All Return Requests
-**GET** `/api/returns`
-
-Response `200 OK`:
-```json
-[
-  {
-    "id": 1,
-    "orderId": "ORD-1001",
-    "itemId": "ITEM-1",
-    "itemName": "Wireless Headphones",
-    "reason": "defective",
-    "requestedAt": "2026-08-03",
-    "stage": "RECEIVED",
-    "amount": 59.99
-  }
-]
-```
-
-### 4.3 Get Return Request by ID
-**GET** `/api/returns/1`
-
-Response `200 OK`:
-```json
-{
-  "id": 1,
-  "orderId": "ORD-1001",
-  "itemId": "ITEM-1",
-  "itemName": "Wireless Headphones",
-  "reason": "defective",
-  "requestedAt": "2026-08-03",
-  "stage": "RECEIVED",
-  "amount": 59.99
-}
-```
-
-If not found, `404 Not Found`:
-```json
-{
-  "timestamp": "2026-08-06T10:15:30",
-  "status": 404,
-  "error": "Not Found",
-  "message": "Return request not found with id: 99"
-}
-```
-
-### 4.4 Update Return Status
-**PUT** `/api/returns/1/status`
-
-Request body:
-```json
-{ "stage": "INSPECTED" }
-```
-
-Response `200 OK`:
-```json
-{
-  "id": 1,
-  "orderId": "ORD-1001",
-  "itemId": "ITEM-1",
-  "itemName": "Wireless Headphones",
-  "reason": "defective",
-  "requestedAt": "2026-08-03",
-  "stage": "INSPECTED",
-  "amount": 59.99
-}
-```
-
-Valid stages: `REQUESTED`, `RECEIVED`, `INSPECTED`, `REFUND_APPROVED`, `REFUNDED`.
-
----
-
-## 5. How the React Frontend Connects
-
-Today the frontend uses **mock services** (see `frontend/src/features/customer/services/customerService.ts`)
-that fake network calls with `setTimeout`. To connect to this real backend, replace
-those mock functions with real HTTP calls using `fetch`:
-
-```ts
-const API_BASE = 'http://localhost:8080/api/returns'
-
-// GET all returns
-export async function fetchReturns() {
-  const res = await fetch(API_BASE)
-  return res.json()
-}
-
-// POST a new return
-export async function submitReturnRequest(input: SubmitReturnInput) {
-  const res = await fetch(API_BASE, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      orderId: input.orderId,
-      itemId: input.itemId,
-      itemName: input.itemName,
-      reason: input.reason,
-      amount: input.amount,
-    }),
-  })
-  return res.json()
-}
-
-// PUT update status
-export async function updateStatus(id: number, stage: string) {
-  const res = await fetch(`${API_BASE}/${id}/status`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ stage }),
-  })
-  return res.json()
-}
-```
-
-### CORS
-The React dev server runs on `http://localhost:5173` (Vite). The controller is
-annotated with `@CrossOrigin(origins = "http://localhost:5173")` so the browser
-is allowed to call the backend during development.
-
-### The connection in one picture
-```
-React (Vite, :5173)  ──HTTP/JSON──►  Spring Boot API (:8080)  ──►  H2 DB
-     UI components         fetch()          REST controllers        (in memory)
+```text
+http://localhost:8080
 ```
 
 ---
 
-## 6. Talking Points for the Presentation
+## 10. Testing
 
-1. **Layered architecture** — Controller → Service → Repository keeps code organised
-   (separation of concerns). Each layer has one job.
-2. **Entity = table** — `ReturnRequest` maps to a database row; JPA handles the SQL.
-3. **DTOs** — we accept only the fields the client should send; the backend sets
-   `id`, `requestedAt`, and initial `stage`.
-4. **Validation** — `@Valid` + annotations reject bad input automatically.
-5. **Error handling** — one global handler returns clean JSON errors (404 / 400).
-6. **H2** — no database install needed; view live data at `/h2-console`.
-=======
-backend files here
->>>>>>> 9b7e4594581b5becac1e777e515ceea7c2ee6543
+The project includes unit, integration, and API tests.
+
+Run all tests with:
+
+```bash
+cd backend
+mvn test
+```
+
+Included test types:
+- unit tests with JUnit 5 + Mockito
+- integration tests with Spring Boot Test
+- API tests with MockMvc
+
+---
+
+## 11. MongoDB Demo Notes
+
+A useful demonstration of the project is to show:
+- the `return_requests` collection for current request state
+- the `return_audit_events` collection for status-change history
+
+This shows that the project is not just storing final data, but also preserving the complete workflow history.
+
+---
+
+## 12. Current Status
+
+The backend is currently aligned to the MongoDB-based architecture and is verified to run with the local MongoDB Community database setup.

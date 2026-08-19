@@ -1,111 +1,101 @@
 # Return & Refund Platform — Documentation
 
-Full-stack capsule project for managing product returns and refunds.
+This project is built around a MongoDB-only persistence model. The main backend is a Java + Spring Boot service that stores return requests, inspection outcomes, refund decisions, and audit events in MongoDB Community Edition.
 
 | Layer | Technology | Port | Folder |
 |-------|------------|------|--------|
 | Frontend | React + Vite + TypeScript | 5173 | `frontend/` |
-| Express API | Node.js + Express | 3000 | `express-api/` |
-| Spring Boot API | Java + Spring Boot + JPA | 8080 | `backend/` |
-| Database | H2 (in-memory) | — | managed by Spring Boot |
+| Backend API | Java + Spring Boot + MongoDB | 8080 | `backend/` |
+| Optional integration service | Node.js + Express | 3000 | `express-api/` |
+| Database | MongoDB Community Edition | 27017 | local MongoDB instance |
 
 ---
 
 ## Architecture
 
-```
+```text
 React UI (:5173)
-      │  fetch()
+      │  HTTP/JSON
       ▼
-Express API (:3000)  ──optional proxy──►  Spring Boot (:8080)  ──►  H2 Database
-   in-memory mode                            JPA / REST
+Spring Boot API (:8080) ──► MongoDB Community (:27017)
+      │
+      └── optional Express API (:3000) for demo or middleware use
 ```
 
-The **Express API** is the primary HTTP entry point for the React frontend. It can run standalone with seeded in-memory data (`npm install && npm start`), or proxy requests to the **Spring Boot** backend when `USE_SPRING_BOOT=true`.
+The primary application flow is: frontend → Spring Boot API → MongoDB. The Express API is optional and is not the primary persistence layer.
 
 ---
 
 ## Quick Start
 
-### 1. Express API (standalone — fastest way to demo)
+### 1. Start MongoDB
 
-```bash
-cd express-api
-npm install
-npm start
+Make sure MongoDB Community Edition is running locally.
+
+```powershell
+mongosh --eval "db.runCommand({ ping: 1 })"
 ```
 
-API available at **http://localhost:3000/api/returns**
-
-### 2. Spring Boot + H2 (persistent demo data layer)
+### 2. Start the Spring Boot backend
 
 ```bash
 cd backend
 mvn spring-boot:run
 ```
 
-API available at **http://localhost:8080/api/returns**
+Backend base URL:
 
-H2 console: **http://localhost:8080/h2-console** (JDBC URL: `jdbc:h2:mem:returndb`, user: `sa`)
-
-### 3. Express → Spring Boot (full stack)
-
-Terminal 1 — start Spring Boot:
-
-```bash
-cd backend && mvn spring-boot:run
+```text
+http://localhost:8080
 ```
 
-Terminal 2 — start Express in proxy mode:
+### 3. Start the frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Frontend:
+
+```text
+http://localhost:5173
+```
+
+### 4. Optional Express API
 
 ```bash
 cd express-api
-cp .env.example .env
-# Edit .env: USE_SPRING_BOOT=true
 npm install
 npm start
 ```
 
-Terminal 3 — start React:
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Point frontend `fetch` calls at `http://localhost:3000/api/returns`.
-
-### 4. React frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Opens at **http://localhost:5173**
+This is optional and may be used for middleware or demo scenarios, but the application data is persisted in MongoDB by the Spring Boot backend.
 
 ---
 
-## Express API Reference
+## Backend API Reference
 
-Base URL: `http://localhost:3000`
+Base URL:
+
+```text
+http://localhost:8080/api/returns
+```
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/health` | Service health + current mode |
-| GET | `/api/returns` | List all return requests |
-| GET | `/api/returns/:id` | Get one return by id |
 | POST | `/api/returns` | Create a return request |
-| PUT | `/api/returns/:id/status` | Update return stage |
-| DELETE | `/api/returns/:id` | Delete a return (in-memory mode) |
+| GET | `/api/returns` | Get all return requests |
+| GET | `/api/returns/{id}` | Get one return by id |
+| PUT | `/api/returns/{id}/status` | Update status |
+| PUT | `/api/returns/{id}/inspection` | Record inspection |
+| PUT | `/api/returns/{id}/decision` | Approve or reject refund |
+| GET | `/api/returns/inspection-queue` | Get inspection queue |
+| GET | `/api/returns/analyst/dashboard` | Get analyst dashboard |
+| GET | `/api/returns/operations/analytics` | Get operations analytics |
 
-### Sample: Create Return
-
-**POST** `/api/returns`
-
-Request:
+### Example create request
 
 ```json
 {
@@ -117,106 +107,50 @@ Request:
 }
 ```
 
-Response `201 Created`:
+### Example result
 
 ```json
 {
-  "id": 3,
+  "id": "64d9d12345abcd",
   "orderId": "ORD-1005",
   "itemId": "ITEM-3",
   "itemName": "Bluetooth Speaker",
   "reason": "not_as_described",
-  "requestedAt": "2026-08-10",
+  "requestedAt": "2026-08-19",
   "stage": "REQUESTED",
-  "amount": 45.50
+  "amount": 45.5
 }
 ```
-
-### Sample: Get All Returns
-
-**GET** `/api/returns`
-
-Response `200 OK`:
-
-```json
-[
-  {
-    "id": 1,
-    "orderId": "ORD-1001",
-    "itemId": "ITEM-1",
-    "itemName": "Wireless Headphones",
-    "reason": "defective",
-    "requestedAt": "2026-08-07",
-    "stage": "RECEIVED",
-    "amount": 59.99
-  }
-]
-```
-
-### Sample: Get Return by ID
-
-**GET** `/api/returns/1`
-
-Response `200 OK`:
-
-```json
-{
-  "id": 1,
-  "orderId": "ORD-1001",
-  "itemId": "ITEM-1",
-  "itemName": "Wireless Headphones",
-  "reason": "defective",
-  "requestedAt": "2026-08-07",
-  "stage": "RECEIVED",
-  "amount": 59.99
-}
-```
-
-Not found `404`:
-
-```json
-{
-  "timestamp": "2026-08-10T15:00:00.000Z",
-  "status": 404,
-  "error": "Not Found",
-  "message": "Return request not found with id: 99"
-}
-```
-
-### Sample: Update Status
-
-**PUT** `/api/returns/1/status`
-
-Request:
-
-```json
-{ "stage": "INSPECTED" }
-```
-
-Response `200 OK`:
-
-```json
-{
-  "id": 1,
-  "orderId": "ORD-1001",
-  "itemId": "ITEM-1",
-  "itemName": "Wireless Headphones",
-  "reason": "defective",
-  "requestedAt": "2026-08-07",
-  "stage": "INSPECTED",
-  "amount": 59.99
-}
-```
-
-Valid stages: `REQUESTED`, `RECEIVED`, `INSPECTED`, `REFUND_APPROVED`, `REFUNDED`.
-
-### Sample: Delete Return
-
-**DELETE** `/api/returns/3`
-
-Response `204 No Content` (empty body)
 
 ---
+
+## MongoDB Data Model
+
+The application persists its core data in MongoDB collections such as:
+
+- `return_requests`
+- `return_audit_events`
+
+This means the application stores both current return state and lifecycle events for traceability and audit reporting.
+
+---
+
+## Presentation Notes
+
+1. The platform uses MongoDB Community Edition as the single persistent database.
+2. The backend is built with Spring Boot and Spring Data MongoDB.
+3. Lifecycle events are tracked in MongoDB audit documents, not only the latest status value.
+4. The frontend communicates with the backend API on port 8080.
+5. The Express service is optional and not the main persistence layer.
+
+---
+
+## Related Documents
+
+- [backend/README.md](../backend/README.md)
+- [BRD.md](BRD.md)
+- [FRD.md](FRD.md)
+- [user-stories.md](user-stories.md)
 
 ## Express Folder Structure
 

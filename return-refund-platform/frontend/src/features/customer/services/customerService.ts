@@ -9,7 +9,8 @@ import type { Order, ReturnReason, ReturnRequest, ReturnStage } from '../types/r
  */
 
 const API_BASE =
-  import.meta.env.VITE_API_BASE_URL?.trim() || 'http://localhost:3000/api/returns'
+  import.meta.env.VITE_RETURNS_API_BASE_URL?.trim() ||
+  'http://localhost:8080/api/returns'
 
 type ApiReturnStage =
   | 'REQUESTED'

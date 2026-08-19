@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { fetchAnalystDashboard } from '../services/analystService'
+import {
+  fetchAnalystDashboard,
+  submitRefundDecision,
+} from '../services/analystService'
 import type {
   PendingRefund,
   ReconciliationEntry,
@@ -16,7 +19,7 @@ interface AnalystDashboardState {
   reload: () => void
   /** Approve/reject a pending refund; removes it from the queue and
    *  appends the resulting entry to the reconciliation ledger. */
-  decideRefund: (input: RefundDecisionInput) => void
+  decideRefund: (input: RefundDecisionInput) => Promise<boolean>
 }
 
 /**
@@ -66,26 +69,23 @@ export function useAnalystDashboard(): AnalystDashboardState {
     setLoadToken((t) => t + 1)
   }, [])
 
-  const decideRefund = useCallback((input: RefundDecisionInput) => {
-    setPending((prevPending) => {
-      const target = prevPending.find((r) => r.id === input.id)
-      if (target) {
-        const today = new Date().toISOString().slice(0, 10)
-        setReconciliation((prevLedger) => [
-          {
-            id: target.id,
-            orderId: target.orderId,
-            itemName: target.itemName,
-            amount: target.amount,
-            status: input.decision === 'approve' ? 'approved' : 'failed',
-            updatedAt: today,
-          },
-          ...prevLedger,
-        ])
+  const decideRefund = useCallback(
+    async (input: RefundDecisionInput): Promise<boolean> => {
+      try {
+        await submitRefundDecision(input)
+        setLoadToken((t) => t + 1)
+        return true
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Failed to submit the refund decision.',
+        )
+        return false
       }
-      return prevPending.filter((r) => r.id !== input.id)
-    })
-  }, [])
+    },
+    [],
+  )
 
   return {
     status,

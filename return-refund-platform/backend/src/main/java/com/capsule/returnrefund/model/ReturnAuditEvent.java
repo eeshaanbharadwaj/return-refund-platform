@@ -9,7 +9,8 @@ import java.time.LocalDateTime;
 /**
  * MongoDB document for timeline/audit events on each return.
  *
- * MySQL stores the current state, while MongoDB stores the event history.
+ * MongoDB stores both the current state and the event history for the return
+ * lifecycle, so the event model references the return document ID directly.
  */
 @Document(collection = "return_audit_events")
 public class ReturnAuditEvent {
@@ -18,7 +19,7 @@ public class ReturnAuditEvent {
     private String id;
 
     @Indexed
-    private Long returnRequestId;
+    private String returnRequestId;
 
     private String eventType;
 
@@ -38,11 +39,11 @@ public class ReturnAuditEvent {
         this.id = id;
     }
 
-    public Long getReturnRequestId() {
+    public String getReturnRequestId() {
         return returnRequestId;
     }
 
-    public void setReturnRequestId(Long returnRequestId) {
+    public void setReturnRequestId(String returnRequestId) {
         this.returnRequestId = returnRequestId;
     }
 

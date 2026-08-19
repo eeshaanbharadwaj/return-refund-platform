@@ -1,23 +1,19 @@
-import { MOCK_OPERATIONS_ANALYTICS } from '../data/mockData'
 import type { OperationsAnalytics } from '../types/operations'
 
 /**
- * Mock data-access layer for the operations dashboard. Simulates latency
- * so loading/error states are exercisable. No real backend calls.
+ * Data-access layer for the operations dashboard backed by real APIs.
  */
 
-const LATENCY_MS = 850
+const RETURNS_API_BASE =
+  import.meta.env.VITE_RETURNS_API_BASE_URL?.trim() ||
+  'http://localhost:8080/api/returns'
 
-const wait = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms))
-
-/** Simulated "GET /operations/analytics". */
+/** GET /api/returns/operations/analytics */
 export async function fetchOperationsAnalytics(): Promise<OperationsAnalytics> {
-  await wait(LATENCY_MS)
-  return {
-    kpis: MOCK_OPERATIONS_ANALYTICS.kpis.map((k) => ({ ...k })),
-    ageing: MOCK_OPERATIONS_ANALYTICS.ageing.map((a) => ({ ...a })),
-    refundStatus: MOCK_OPERATIONS_ANALYTICS.refundStatus.map((r) => ({ ...r })),
-    recovery: MOCK_OPERATIONS_ANALYTICS.recovery.map((r) => ({ ...r })),
+  const response = await fetch(`${RETURNS_API_BASE}/operations/analytics`)
+  if (!response.ok) {
+    throw new Error(`Failed to load operations analytics (${response.status})`)
   }
+
+  return (await response.json()) as OperationsAnalytics
 }

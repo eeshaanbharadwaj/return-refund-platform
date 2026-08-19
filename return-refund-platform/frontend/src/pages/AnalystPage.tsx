@@ -22,8 +22,11 @@ export default function AnalystPage() {
   const [selected, setSelected] = useState<PendingRefund | null>(null)
 
   const handleDecide = (input: RefundDecisionInput) => {
-    decideRefund(input)
-    setSelected(null)
+    void decideRefund(input).then((ok) => {
+      if (ok) {
+        setSelected(null)
+      }
+    })
   }
 
   return (

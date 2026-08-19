@@ -44,7 +44,7 @@ public class ReturnAuditTrailService {
         writeEvent(request, "RETURN_DELETED", request.getStage(), "system", "Return request deleted");
     }
 
-    public List<ReturnAuditEvent> getEvents(Long returnRequestId) {
+    public List<ReturnAuditEvent> getEvents(String returnRequestId) {
         if (auditRepository.isEmpty()) {
             return Collections.emptyList();
         }

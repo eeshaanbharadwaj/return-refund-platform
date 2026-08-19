@@ -1,26 +1,54 @@
-import { MOCK_PENDING_REFUNDS, MOCK_RECONCILIATION } from '../data/mockData'
-import type { PendingRefund, ReconciliationEntry } from '../types/refunds'
+import type {
+  PendingRefund,
+  ReconciliationEntry,
+  RefundDecisionInput,
+} from '../types/refunds'
 
 /**
- * Mock data-access layer for the analyst dashboard. Simulates latency so
- * loading/error states are exercisable. No real backend calls.
+ * Data-access layer for the analyst dashboard backed by real APIs.
  */
 
-const LATENCY_MS = 800
+const RETURNS_API_BASE =
+  import.meta.env.VITE_RETURNS_API_BASE_URL?.trim() ||
+  'http://localhost:8080/api/returns'
 
-const wait = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms))
+interface AnalystDashboardApiResponse {
+  pending: PendingRefund[]
+  reconciliation: ReconciliationEntry[]
+}
 
 export interface AnalystDashboardData {
   pending: PendingRefund[]
   reconciliation: ReconciliationEntry[]
 }
 
-/** Simulated "GET /analyst/dashboard". */
+/** GET /api/returns/analyst/dashboard */
 export async function fetchAnalystDashboard(): Promise<AnalystDashboardData> {
-  await wait(LATENCY_MS)
-  return {
-    pending: MOCK_PENDING_REFUNDS.map((r) => ({ ...r })),
-    reconciliation: MOCK_RECONCILIATION.map((r) => ({ ...r })),
+  const response = await fetch(`${RETURNS_API_BASE}/analyst/dashboard`)
+  if (!response.ok) {
+    throw new Error(`Failed to load analyst dashboard (${response.status})`)
+  }
+
+  const data = (await response.json()) as AnalystDashboardApiResponse
+  return data
+}
+
+/** PUT /api/returns/{id}/decision */
+export async function submitRefundDecision(
+  input: RefundDecisionInput,
+): Promise<void> {
+  const response = await fetch(`${RETURNS_API_BASE}/${input.id}/decision`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      decision: input.decision.toUpperCase(),
+      rejectionReason: input.rejectionReason,
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(`Failed to submit refund decision (${response.status})`)
   }
 }

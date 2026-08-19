@@ -1,6 +1,8 @@
 package com.capsule.returnrefund.controller;
 
 import com.capsule.returnrefund.dto.CreateReturnRequest;
+import com.capsule.returnrefund.dto.RecordInspectionRequest;
+import com.capsule.returnrefund.dto.RefundDecisionRequest;
 import com.capsule.returnrefund.dto.UpdateStatusRequest;
 import com.capsule.returnrefund.model.ReturnAuditEvent;
 import com.capsule.returnrefund.model.ReturnRequest;
@@ -19,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * REST controller (web layer) — the entry point for HTTP requests.
@@ -65,7 +68,7 @@ public class ReturnRequestController {
      * Get a single return request by its id. Returns 404 if not found.
      */
     @GetMapping("/{id}")
-    public ReturnRequest getById(@PathVariable Long id) {
+    public ReturnRequest getById(@PathVariable String id) {
         return service.getReturnRequestById(id);
     }
 
@@ -74,7 +77,7 @@ public class ReturnRequestController {
      * Returns audit timeline entries stored in MongoDB for this return.
      */
     @GetMapping("/{id}/events")
-    public List<ReturnAuditEvent> getAuditEvents(@PathVariable Long id) {
+    public List<ReturnAuditEvent> getAuditEvents(@PathVariable String id) {
         return service.getAuditEvents(id);
     }
 
@@ -83,9 +86,56 @@ public class ReturnRequestController {
      * Update the stage/status of an existing return request.
      */
     @PutMapping("/{id}/status")
-    public ReturnRequest updateStatus(@PathVariable Long id,
+    public ReturnRequest updateStatus(@PathVariable String id,
                                       @Valid @RequestBody UpdateStatusRequest request) {
         return service.updateStatus(id, request);
+    }
+
+    /**
+     * GET /api/returns/inspection-queue
+     * Returns rows for the Warehouse Inspector queue.
+     */
+    @GetMapping("/inspection-queue")
+    public List<Map<String, Object>> getInspectionQueue() {
+        return service.getInspectionQueue();
+    }
+
+    /**
+     * PUT /api/returns/{id}/inspection
+     * Records condition + disposition and marks the return as INSPECTED.
+     */
+    @PutMapping("/{id}/inspection")
+    public ReturnRequest recordInspection(@PathVariable String id,
+                                          @Valid @RequestBody RecordInspectionRequest request) {
+        return service.recordInspection(id, request);
+    }
+
+    /**
+     * GET /api/returns/analyst/dashboard
+     * Returns pending approvals and reconciliation data.
+     */
+    @GetMapping("/analyst/dashboard")
+    public Map<String, Object> getAnalystDashboard() {
+        return service.getAnalystDashboard();
+    }
+
+    /**
+     * PUT /api/returns/{id}/decision
+     * Apply analyst decision: APPROVE or REJECT.
+     */
+    @PutMapping("/{id}/decision")
+    public ReturnRequest decideRefund(@PathVariable String id,
+                                      @Valid @RequestBody RefundDecisionRequest request) {
+        return service.decideRefund(id, request);
+    }
+
+    /**
+     * GET /api/returns/operations/analytics
+     * Returns aggregated operations analytics payload.
+     */
+    @GetMapping("/operations/analytics")
+    public Map<String, Object> getOperationsAnalytics() {
+        return service.getOperationsAnalytics();
     }
 
     /**
@@ -93,7 +143,7 @@ public class ReturnRequestController {
      * Delete a specific return request. Returns 204 No Content on success.
      */
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteReturn(@PathVariable Long id) {
+    public ResponseEntity<Void> deleteReturn(@PathVariable String id) {
         service.deleteReturnRequest(id);
         return ResponseEntity.noContent().build();
     }

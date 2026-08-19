@@ -39,7 +39,7 @@ class ReturnRequestServiceTest {
     @BeforeEach
     void setUp() {
         existing = new ReturnRequest();
-        existing.setId(1L);
+        existing.setId("1");
         existing.setOrderId("ORD-1001");
         existing.setItemId("ITEM-1");
         existing.setItemName("Wireless Headphones");
@@ -60,7 +60,7 @@ class ReturnRequestServiceTest {
 
         when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> {
             ReturnRequest saved = invocation.getArgument(0);
-            saved.setId(2L);
+            saved.setId("2");
             return saved;
         });
 
@@ -69,35 +69,35 @@ class ReturnRequestServiceTest {
         assertNotNull(created);
         assertEquals("ORD-1002", created.getOrderId());
         assertEquals(ReturnStage.REQUESTED, created.getStage());
-        assertEquals(2L, created.getId());
+        assertEquals("2", created.getId());
     }
 
     @Test
     void shouldGetReturnRequestById() {
-        when(repository.findById(1L)).thenReturn(Optional.of(existing));
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
 
-        ReturnRequest result = service.getReturnRequestById(1L);
+        ReturnRequest result = service.getReturnRequestById("1");
 
         assertEquals("ORD-1001", result.getOrderId());
     }
 
     @Test
     void shouldThrowWhenReturnDoesNotExist() {
-        when(repository.findById(999L)).thenReturn(Optional.empty());
+        when(repository.findById("999")).thenReturn(Optional.empty());
 
-        assertThrows(ReturnNotFoundException.class, () -> service.getReturnRequestById(999L));
+        assertThrows(ReturnNotFoundException.class, () -> service.getReturnRequestById("999"));
     }
 
     @Test
     void shouldUpdateStatus() {
-        when(repository.findById(1L)).thenReturn(Optional.of(existing));
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
         when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         com.capsule.returnrefund.dto.UpdateStatusRequest update =
                 new com.capsule.returnrefund.dto.UpdateStatusRequest();
         update.setStage(ReturnStage.RECEIVED);
 
-        ReturnRequest result = service.updateStatus(1L, update);
+        ReturnRequest result = service.updateStatus("1", update);
 
         assertEquals(ReturnStage.RECEIVED, result.getStage());
         verify(repository).save(any(ReturnRequest.class));
@@ -106,9 +106,9 @@ class ReturnRequestServiceTest {
 
     @Test
     void shouldDeleteReturnRequest() {
-        when(repository.findById(1L)).thenReturn(Optional.of(existing));
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
 
-        service.deleteReturnRequest(1L);
+        service.deleteReturnRequest("1");
 
         verify(repository).delete(existing);
     }

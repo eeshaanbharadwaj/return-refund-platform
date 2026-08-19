@@ -10,5 +10,5 @@ import java.util.List;
  */
 public interface ReturnAuditEventRepository extends MongoRepository<ReturnAuditEvent, String> {
 
-    List<ReturnAuditEvent> findByReturnRequestIdOrderByOccurredAtDesc(Long returnRequestId);
+    List<ReturnAuditEvent> findByReturnRequestIdOrderByOccurredAtDesc(String returnRequestId);
 }

@@ -6,7 +6,7 @@ package com.capsule.returnrefund.exception;
  */
 public class ReturnNotFoundException extends RuntimeException {
 
-    public ReturnNotFoundException(Long id) {
+    public ReturnNotFoundException(String id) {
         super("Return request not found with id: " + id);
     }
 }

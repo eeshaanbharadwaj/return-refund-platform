@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { fetchInspectionQueue } from '../services/inspectorService'
+import {
+  fetchInspectionQueue,
+  submitInspectionResult,
+} from '../services/inspectorService'
 import type { InspectionItem, InspectionResult } from '../types/inspection'
 
 type Status = 'loading' | 'success' | 'error'
@@ -10,7 +13,7 @@ interface InspectionQueueState {
   error: string | null
   reload: () => void
   /** Record condition + disposition and mark the item inspected. */
-  recordInspection: (result: InspectionResult) => void
+  recordInspection: (result: InspectionResult) => Promise<boolean>
 }
 
 /**
@@ -56,20 +59,21 @@ export function useInspectionQueue(): InspectionQueueState {
     setLoadToken((t) => t + 1)
   }, [])
 
-  const recordInspection = useCallback((result: InspectionResult) => {
-    setItems((prev) =>
-      prev.map((item) =>
-        item.id === result.id
-          ? {
-              ...item,
-              status: 'inspected',
-              condition: result.condition,
-              disposition: result.disposition,
-            }
-          : item,
-      ),
-    )
-  }, [])
+  const recordInspection = useCallback(
+    async (result: InspectionResult): Promise<boolean> => {
+      try {
+        await submitInspectionResult(result)
+        setLoadToken((t) => t + 1)
+        return true
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : 'Failed to save inspection.',
+        )
+        return false
+      }
+    },
+    [],
+  )
 
   return { status, items, error, reload, recordInspection }
 }

@@ -20,8 +20,11 @@ export default function InspectorPage() {
   const [selected, setSelected] = useState<InspectionItem | null>(null)
 
   const handleSave = (result: InspectionResult) => {
-    recordInspection(result)
-    setSelected(null)
+    void recordInspection(result).then((ok) => {
+      if (ok) {
+        setSelected(null)
+      }
+    })
   }
 
   return (

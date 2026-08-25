@@ -131,7 +131,7 @@ The business solution will be considered successful when:
 - Health metrics and operational telemetry must support monitoring and alerting.
 - The solution must support local execution and deployment with versioned artifacts.
 
-## 12. Risks and Constraints
+## 12. Risks and Cvonstraints
 - Duplicate or conflicting events can produce financial risk.
 - Delayed provider callbacks can create customer confusion.
 - Incomplete inspection data can lead to wrong approval decisions.

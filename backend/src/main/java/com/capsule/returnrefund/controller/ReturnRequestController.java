@@ -130,6 +130,16 @@ public class ReturnRequestController {
     }
 
     /**
+     * POST /api/returns/{id}/refund-callback
+     * Simulated payment-gateway callback after an approved refund.
+     */
+    @PostMapping("/{id}/refund-callback")
+    public ReturnRequest refundCallback(@PathVariable String id,
+                                        @Valid @RequestBody com.capsule.returnrefund.dto.RefundCallbackRequest request) {
+        return service.applyRefundCallback(id, request);
+    }
+
+    /**
      * GET /api/returns/operations/analytics
      * Returns aggregated operations analytics payload.
      */

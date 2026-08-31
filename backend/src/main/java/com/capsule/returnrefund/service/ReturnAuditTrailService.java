@@ -1,5 +1,6 @@
 package com.capsule.returnrefund.service;
 
+import com.capsule.returnrefund.client.AuditServiceClient;
 import com.capsule.returnrefund.model.ReturnAuditEvent;
 import com.capsule.returnrefund.model.ReturnRequest;
 import com.capsule.returnrefund.model.ReturnStage;
@@ -11,14 +12,17 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
- * Handles writing and reading return audit events in MongoDB.
+ * Handles writing and reading return audit events in MongoDB and dispatching
+ * to the centralized Audit Microservice.
  *
- * If MongoDB is not configured or unavailable, the app still works and this
- * service degrades gracefully by logging a warning.
+ * If MongoDB or the Audit Microservice is not configured or unavailable, the app still works and this
+ * service degrades gracefully.
  */
 @Service
 public class ReturnAuditTrailService {
@@ -26,22 +30,46 @@ public class ReturnAuditTrailService {
     private static final Logger log = LoggerFactory.getLogger(ReturnAuditTrailService.class);
 
     private final Optional<ReturnAuditEventRepository> auditRepository;
+    private final Optional<AuditServiceClient> auditServiceClient;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public ReturnAuditTrailService(Optional<ReturnAuditEventRepository> auditRepository,
+                                   Optional<AuditServiceClient> auditServiceClient) {
+        this.auditRepository = auditRepository;
+        this.auditServiceClient = auditServiceClient;
+    }
 
     public ReturnAuditTrailService(Optional<ReturnAuditEventRepository> auditRepository) {
-        this.auditRepository = auditRepository;
+        this(auditRepository, Optional.empty());
     }
 
     public void logCreated(ReturnRequest request) {
-        writeEvent(request, "RETURN_CREATED", request.getStage(), "customer", "Return request created");
+        writeEvent(request, "RETURN_CREATED", null, request.getStage(), "customer", "Return request created");
     }
 
     public void logStatusUpdated(ReturnRequest request, ReturnStage previousStage, ReturnStage newStage) {
         String details = "Status changed from " + previousStage + " to " + newStage;
-        writeEvent(request, "STATUS_UPDATED", newStage, "system", details);
+        writeEvent(request, "STATUS_UPDATED", previousStage, newStage, "system", details);
+    }
+
+    public void logInspection(ReturnRequest request, ReturnStage previousStage) {
+        String details = "Inspection recorded: condition=" + request.getInspectionCondition()
+                + ", disposition=" + request.getDisposition();
+        writeEvent(request, "INSPECTION_RECORDED", previousStage, ReturnStage.INSPECTED, "inspector", details);
+    }
+
+    public void logRefundDecision(ReturnRequest request, ReturnStage previousStage, ReturnStage newStage, String decision) {
+        String details = "Refund decision: " + decision;
+        writeEvent(request, "REFUND_DECIDED", previousStage, newStage, "analyst", details);
+    }
+
+    public void logRefundCallback(ReturnRequest request, ReturnStage previousStage, String status) {
+        String details = "Payment gateway callback: " + status;
+        writeEvent(request, "SYSTEM_EVENT", previousStage, request.getStage(), "payment-gateway", details);
     }
 
     public void logDeleted(ReturnRequest request) {
-        writeEvent(request, "RETURN_DELETED", request.getStage(), "system", "Return request deleted");
+        writeEvent(request, "RETURN_DELETED", request.getStage(), request.getStage(), "system", "Return request deleted");
     }
 
     public List<ReturnAuditEvent> getEvents(String returnRequestId) {
@@ -59,9 +87,32 @@ public class ReturnAuditTrailService {
 
     private void writeEvent(ReturnRequest request,
                             String eventType,
+                            ReturnStage previousStage,
                             ReturnStage stage,
                             String actor,
                             String details) {
+        if (auditServiceClient != null && auditServiceClient.isPresent()) {
+            try {
+                Map<String, Object> meta = new HashMap<>();
+                if (request.getOrderId() != null) meta.put("orderId", request.getOrderId());
+                if (request.getItemName() != null) meta.put("itemName", request.getItemName());
+                if (request.getAmount() != null) meta.put("amount", request.getAmount());
+                if (request.getRefundStatus() != null) meta.put("refundStatus", request.getRefundStatus().name());
+
+                auditServiceClient.get().recordAudit(
+                        request.getId(),
+                        eventType,
+                        actor,
+                        previousStage != null ? previousStage.name() : null,
+                        stage != null ? stage.name() : null,
+                        details,
+                        meta
+                );
+            } catch (Exception ex) {
+                log.debug("Could not dispatch audit event to Audit Service: {}", ex.getMessage());
+            }
+        }
+
         if (auditRepository.isEmpty()) {
             return;
         }

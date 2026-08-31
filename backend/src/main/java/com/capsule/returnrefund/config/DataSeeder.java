@@ -24,7 +24,9 @@ public class DataSeeder {
     @Bean
     public CommandLineRunner seedData(ReturnRequestRepository repository) {
         return args -> {
-            // First sample return — already received at the warehouse.
+            if (repository.count() > 0) {
+                return;
+            }
             ReturnRequest r1 = new ReturnRequest();
             r1.setOrderId("ORD-1001");
             r1.setItemId("ITEM-1");

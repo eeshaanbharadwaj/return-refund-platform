@@ -39,10 +39,19 @@ export interface RecoveryByDisposition {
   value: number
 }
 
+export interface OperationsAlert {
+  id: string
+  severity: 'critical' | 'warning'
+  title: string
+  message: string
+  slaTarget: string
+}
+
 /** The full operations analytics payload. */
 export interface OperationsAnalytics {
   kpis: Kpi[]
   ageing: AgeingBucket[]
   refundStatus: RefundStatusSlice[]
   recovery: RecoveryByDisposition[]
+  alerts?: OperationsAlert[]
 }

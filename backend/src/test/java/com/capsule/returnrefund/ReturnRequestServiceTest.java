@@ -2,6 +2,7 @@ package com.capsule.returnrefund;
 
 import com.capsule.returnrefund.dto.CreateReturnRequest;
 import com.capsule.returnrefund.exception.ReturnNotFoundException;
+import com.capsule.returnrefund.model.RefundStatus;
 import com.capsule.returnrefund.model.ReturnRequest;
 import com.capsule.returnrefund.model.ReturnStage;
 import com.capsule.returnrefund.repository.ReturnRequestRepository;
@@ -16,6 +17,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -120,5 +122,37 @@ class ReturnRequestServiceTest {
         List<ReturnRequest> result = service.getAllReturnRequests();
 
         assertEquals(1, result.size());
+    }
+
+    @Test
+    void applyRefundCallback_shouldMarkPaidOnSuccess() {
+        existing.setStage(ReturnStage.REFUND_APPROVED);
+        existing.setRefundStatus(RefundStatus.APPROVED);
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
+        when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        com.capsule.returnrefund.dto.RefundCallbackRequest callback =
+                new com.capsule.returnrefund.dto.RefundCallbackRequest();
+        callback.setTransactionId("txn-1");
+        callback.setIdempotencyKey("idem-1");
+        callback.setStatus("SUCCESS");
+
+        ReturnRequest result = service.applyRefundCallback("1", callback);
+
+        assertEquals(ReturnStage.REFUNDED, result.getStage());
+        assertEquals(RefundStatus.PAID, result.getRefundStatus());
+        verify(auditTrailService).logRefundCallback(any(ReturnRequest.class), eq(ReturnStage.REFUND_APPROVED), eq("SUCCESS"));
+    }
+
+    @Test
+    void getOperationsAnalytics_shouldComputeFromLocalReturnsWhenAnalyticsServiceMissing() {
+        when(repository.findAll()).thenReturn(List.of(existing));
+
+        Map<String, Object> analytics = service.getOperationsAnalytics();
+
+        assertNotNull(analytics.get("kpis"));
+        assertNotNull(analytics.get("ageing"));
+        assertNotNull(analytics.get("refundStatus"));
+        assertNotNull(analytics.get("recovery"));
     }
 }

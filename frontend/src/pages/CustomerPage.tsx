@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Button } from '../components/ui/Button'
+import { NotificationBell } from '../components/ui/NotificationBell'
 import { LoadingState, ErrorState } from '../components/common/StateViews'
 import { OrderHistory } from '../features/customer/components/OrderHistory'
 import { ActiveReturns } from '../features/customer/components/ActiveReturns'
@@ -21,6 +22,7 @@ export default function CustomerPage() {
     status,
     orders,
     returns,
+    notifications,
     error,
     submitting,
     submitError,
@@ -65,7 +67,10 @@ export default function CustomerPage() {
           </p>
         </div>
         {status === 'success' ? (
-          <Button onClick={() => openForm()}>Request return</Button>
+          <div className="flex items-center gap-2">
+            <NotificationBell notifications={notifications} />
+            <Button onClick={() => openForm()}>Request return</Button>
+          </div>
         ) : null}
       </header>
 
@@ -84,7 +89,7 @@ export default function CustomerPage() {
           <div className="space-y-6 lg:col-span-3">
             <ActiveReturns returns={returns} />
           </div>
-          <div className="lg:col-span-2">
+          <div className="space-y-6 lg:col-span-2">
             <OrderHistory orders={orders} onRequestReturn={openForm} />
           </div>
         </div>

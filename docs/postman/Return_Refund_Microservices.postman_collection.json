@@ -1,0 +1,389 @@
+{
+  "info": {
+    "name": "Return & Refund Microservices Ecosystem",
+    "description": "Complete Postman collection for Return & Refund Core Platform + Notification, Audit, and Analytics Microservices.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Core Return & Refund Service (:8080)",
+      "item": [
+        {
+          "name": "Create Return Request",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": \"ORD-2026-9901\",\n  \"itemId\": \"ITEM-8812\",\n  \"itemName\": \"Sony WH-1000XM5 Wireless Headphones\",\n  \"reason\": \"Audio distortion in left earcup\",\n  \"amount\": 24999.00\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8080/api/returns",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8080",
+              "path": ["api", "returns"]
+            }
+          }
+        },
+        {
+          "name": "Get All Returns",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8080/api/returns",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8080",
+              "path": ["api", "returns"]
+            }
+          }
+        },
+        {
+          "name": "Get Return By ID",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8080/api/returns/{{returnId}}",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8080",
+              "path": ["api", "returns", "{{returnId}}"]
+            }
+          }
+        },
+        {
+          "name": "Get Warehouse Inspection Queue",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8080/api/returns/inspection-queue",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8080",
+              "path": ["api", "returns", "inspection-queue"]
+            }
+          }
+        },
+        {
+          "name": "Record Warehouse Inspection",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"condition\": \"DEFECTIVE\",\n  \"disposition\": \"REFURBISH\"\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8080/api/returns/{{returnId}}/inspection",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8080",
+              "path": ["api", "returns", "{{returnId}}", "inspection"]
+            }
+          }
+        },
+        {
+          "name": "Get Analyst Dashboard Queue",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8080/api/returns/analyst/dashboard",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8080",
+              "path": ["api", "returns", "analyst/dashboard"]
+            }
+          }
+        },
+        {
+          "name": "Submit Refund Decision (Approve)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"APPROVE\"\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8080/api/returns/{{returnId}}/decision",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8080",
+              "path": ["api", "returns", "{{returnId}}", "decision"]
+            }
+          }
+        },
+        {
+          "name": "Get Return Audit Events",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8080/api/returns/{{returnId}}/events",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8080",
+              "path": ["api", "returns", "{{returnId}}", "events"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Notification Service (:8081)",
+      "item": [
+        {
+          "name": "Trigger Notification Event",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"returnRequestId\": \"RET-9901\",\n  \"recipient\": \"customer@example.com\",\n  \"type\": \"RETURN_CREATED\",\n  \"channel\": \"EMAIL\",\n  \"metadata\": {\n    \"itemName\": \"Sony WH-1000XM5\",\n    \"amount\": 24999.00\n  }\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8081/api/notifications/trigger",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8081",
+              "path": ["api", "notifications", "trigger"]
+            }
+          }
+        },
+        {
+          "name": "Get All Notifications",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8081/api/notifications",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8081",
+              "path": ["api", "notifications"]
+            }
+          }
+        },
+        {
+          "name": "Get Notifications by Return ID",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8081/api/notifications/return/RET-9901",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8081",
+              "path": ["api", "notifications", "return", "RET-9901"]
+            }
+          }
+        },
+        {
+          "name": "Get Notifications by Recipient",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8081/api/notifications/recipient/customer@example.com",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8081",
+              "path": ["api", "notifications", "recipient", "customer@example.com"]
+            }
+          }
+        },
+        {
+          "name": "Mark Notification As Read",
+          "request": {
+            "method": "PUT",
+            "url": {
+              "raw": "http://localhost:8081/api/notifications/{{notificationId}}/read",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8081",
+              "path": ["api", "notifications", "{{notificationId}}", "read"]
+            }
+          }
+        },
+        {
+          "name": "Notification Swagger Docs",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8081/v3/api-docs",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8081",
+              "path": ["v3", "api-docs"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Audit Service (:8082)",
+      "item": [
+        {
+          "name": "Ingest Audit Log Entry",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"returnRequestId\": \"RET-9901\",\n  \"action\": \"INSPECTION_RECORDED\",\n  \"actor\": \"inspector_rakesh\",\n  \"previousState\": \"REQUESTED\",\n  \"newState\": \"INSPECTED\",\n  \"details\": \"Item condition marked as DEFECTIVE, disposition set to REFURBISH\",\n  \"metadata\": {\n    \"condition\": \"DEFECTIVE\",\n    \"disposition\": \"REFURBISH\",\n    \"warehouse\": \"BLR-01\"\n  }\n}"
+            },
+            "url": {
+              "raw": "http://localhost:8082/api/audit-logs",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8082",
+              "path": ["api", "audit-logs"]
+            }
+          }
+        },
+        {
+          "name": "Query Audit Logs",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8082/api/audit-logs",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8082",
+              "path": ["api", "audit-logs"]
+            }
+          }
+        },
+        {
+          "name": "Get Audit Logs for Return ID",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8082/api/audit-logs/return/RET-9901",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8082",
+              "path": ["api", "audit-logs", "return", "RET-9901"]
+            }
+          }
+        },
+        {
+          "name": "Get Audit Summary Statistics",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8082/api/audit-logs/summary",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8082",
+              "path": ["api", "audit-logs", "summary"]
+            }
+          }
+        },
+        {
+          "name": "Audit Swagger Docs",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8082/v3/api-docs",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8082",
+              "path": ["v3", "api-docs"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Analytics Service (:8083)",
+      "item": [
+        {
+          "name": "Get Aggregated Dashboard Payload",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8083/api/analytics/dashboard",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8083",
+              "path": ["api", "analytics", "dashboard"]
+            }
+          }
+        },
+        {
+          "name": "Get KPI Metrics",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8083/api/analytics/kpis",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8083",
+              "path": ["api", "analytics", "kpis"]
+            }
+          }
+        },
+        {
+          "name": "Get SLA Ageing Distribution",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8083/api/analytics/ageing",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8083",
+              "path": ["api", "analytics", "ageing"]
+            }
+          }
+        },
+        {
+          "name": "Get Disposition Recovery Breakdown",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8083/api/analytics/recovery",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8083",
+              "path": ["api", "analytics", "recovery"]
+            }
+          }
+        },
+        {
+          "name": "Get Refund Conversion Rates",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8083/api/analytics/refund-rates",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8083",
+              "path": ["api", "analytics", "refund-rates"]
+            }
+          }
+        },
+        {
+          "name": "Analytics Swagger Docs",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "http://localhost:8083/v3/api-docs",
+              "protocol": "http",
+              "host": ["localhost"],
+              "port": "8083",
+              "path": ["v3", "api-docs"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

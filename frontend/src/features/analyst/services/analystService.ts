@@ -1,3 +1,4 @@
+import { RETURNS_API_BASE } from '../../../config/api'
 import type {
   PendingRefund,
   ReconciliationEntry,
@@ -7,10 +8,6 @@ import type {
 /**
  * Data-access layer for the analyst dashboard backed by real APIs.
  */
-
-const RETURNS_API_BASE =
-  import.meta.env.VITE_RETURNS_API_BASE_URL?.trim() ||
-  'http://localhost:8080/api/returns'
 
 interface AnalystDashboardApiResponse {
   pending: PendingRefund[]

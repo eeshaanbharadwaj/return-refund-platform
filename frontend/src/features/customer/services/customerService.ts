@@ -1,3 +1,4 @@
+import { RETURNS_API_BASE } from '../../../config/api'
 import { MOCK_ORDERS } from '../data/mockData'
 import type { Order, ReturnReason, ReturnRequest, ReturnStage } from '../types/returns'
 
@@ -5,12 +6,8 @@ import type { Order, ReturnReason, ReturnRequest, ReturnStage } from '../types/r
  * Customer data-access layer.
  *
  * Orders are still local mock data for the demo, while returns now use
- * real HTTP calls through the Express API.
+ * the Spring Boot return API.
  */
-
-const API_BASE =
-  import.meta.env.VITE_RETURNS_API_BASE_URL?.trim() ||
-  'http://localhost:8080/api/returns'
 
 type ApiReturnStage =
   | 'REQUESTED'
@@ -37,7 +34,7 @@ export interface CustomerDashboardData {
 
 /** Reads customer-ready dashboard data from local orders + real returns API. */
 export async function fetchCustomerDashboard(): Promise<CustomerDashboardData> {
-  const response = await fetch(API_BASE)
+  const response = await fetch(RETURNS_API_BASE)
   if (!response.ok) {
     throw new Error(`Failed to load returns (${response.status})`)
   }
@@ -70,7 +67,7 @@ export async function submitReturnRequest(
     )
   }
 
-  const response = await fetch(API_BASE, {
+  const response = await fetch(RETURNS_API_BASE, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

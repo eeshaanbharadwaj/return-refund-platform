@@ -3,6 +3,10 @@ import {
   fetchCustomerDashboard,
   submitReturnRequest,
 } from '../services/customerService'
+import {
+  fetchNotifications,
+  type LifecycleNotification,
+} from '../services/notificationService'
 import type { Order, ReturnRequest, SubmitReturnDraft } from '../types/returns'
 
 type Status = 'idle' | 'loading' | 'success' | 'error'
@@ -11,6 +15,7 @@ interface CustomerDashboardState {
   status: Status
   orders: Order[]
   returns: ReturnRequest[]
+  notifications: LifecycleNotification[]
   error: string | null
   /** True while a return submission is in flight. */
   submitting: boolean
@@ -30,6 +35,7 @@ export function useCustomerDashboard(): CustomerDashboardState {
   const [status, setStatus] = useState<Status>('loading')
   const [orders, setOrders] = useState<Order[]>([])
   const [returns, setReturns] = useState<ReturnRequest[]>([])
+  const [notifications, setNotifications] = useState<LifecycleNotification[]>([])
   const [error, setError] = useState<string | null>(null)
 
   const [submitting, setSubmitting] = useState(false)
@@ -41,6 +47,13 @@ export function useCustomerDashboard(): CustomerDashboardState {
   useEffect(() => {
     let cancelled = false
 
+    async function loadSideChannels(returnList: ReturnRequest[]) {
+      const notes = await fetchNotifications().catch(() => [] as LifecycleNotification[])
+
+      if (cancelled) return
+      setNotifications(notes)
+    }
+
     async function run() {
       try {
         const data = await fetchCustomerDashboard()
@@ -48,6 +61,7 @@ export function useCustomerDashboard(): CustomerDashboardState {
         setOrders(data.orders)
         setReturns(data.returns)
         setStatus('success')
+        await loadSideChannels(data.returns)
       } catch (err) {
         if (cancelled) return
         setError(
@@ -84,6 +98,11 @@ export function useCustomerDashboard(): CustomerDashboardState {
           simulateFailure: draft.simulateFailure,
         })
         setReturns((prev) => [created, ...prev])
+        void fetchNotifications(created.id)
+          .then((notes) => {
+            setNotifications((prev) => [...notes, ...prev])
+          })
+          .catch(() => undefined)
         return true
       } catch (err) {
         setSubmitError(
@@ -105,6 +124,7 @@ export function useCustomerDashboard(): CustomerDashboardState {
     status,
     orders,
     returns,
+    notifications,
     error,
     submitting,
     submitError,

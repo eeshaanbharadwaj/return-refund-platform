@@ -2,6 +2,7 @@ package com.capsule.returnrefund.service;
 
 import com.capsule.returnrefund.dto.CreateReturnRequest;
 import com.capsule.returnrefund.dto.RecordInspectionRequest;
+import com.capsule.returnrefund.dto.RefundCallbackRequest;
 import com.capsule.returnrefund.dto.RefundDecisionRequest;
 import com.capsule.returnrefund.dto.UpdateStatusRequest;
 import com.capsule.returnrefund.model.Disposition;
@@ -11,6 +12,8 @@ import com.capsule.returnrefund.model.RefundStatus;
 import com.capsule.returnrefund.model.ReturnRequest;
 import com.capsule.returnrefund.model.ReturnStage;
 import com.capsule.returnrefund.repository.ReturnRequestRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.text.NumberFormat;
@@ -32,14 +35,41 @@ import java.util.Map;
 @Service
 public class ReturnRequestService {
 
+    private static final Logger log = LoggerFactory.getLogger(ReturnRequestService.class);
+
     private final ReturnRequestRepository repository;
     private final ReturnAuditTrailService auditTrailService;
+    private final java.util.Optional<com.capsule.returnrefund.client.NotificationServiceClient> notificationServiceClient;
+    private final java.util.Optional<com.capsule.returnrefund.client.AnalyticsServiceClient> analyticsServiceClient;
 
-    // Constructor injection: Spring passes in the repository automatically.
+    @org.springframework.beans.factory.annotation.Autowired
     public ReturnRequestService(ReturnRequestRepository repository,
-                                ReturnAuditTrailService auditTrailService) {
+                                ReturnAuditTrailService auditTrailService,
+                                java.util.Optional<com.capsule.returnrefund.client.NotificationServiceClient> notificationServiceClient,
+                                java.util.Optional<com.capsule.returnrefund.client.AnalyticsServiceClient> analyticsServiceClient) {
         this.repository = repository;
         this.auditTrailService = auditTrailService;
+        this.notificationServiceClient = notificationServiceClient;
+        this.analyticsServiceClient = analyticsServiceClient;
+    }
+
+    public ReturnRequestService(ReturnRequestRepository repository,
+                                ReturnAuditTrailService auditTrailService) {
+        this(repository, auditTrailService, java.util.Optional.empty(), java.util.Optional.empty());
+    }
+
+    public ReturnRequestService(ReturnRequestRepository repository,
+                                ReturnAuditTrailService auditTrailService,
+                                java.util.Optional<com.capsule.returnrefund.client.NotificationServiceClient> notificationServiceClient) {
+        this(repository, auditTrailService, notificationServiceClient, java.util.Optional.empty());
+    }
+
+    private void dispatchNotification(java.util.function.Consumer<com.capsule.returnrefund.client.NotificationServiceClient> consumer) {
+        if (notificationServiceClient != null && notificationServiceClient.isPresent()) {
+            try {
+                consumer.accept(notificationServiceClient.get());
+            } catch (Exception ignored) {}
+        }
     }
 
     /** Create a new return request. Sets the initial stage and requested date. */
@@ -58,6 +88,16 @@ public class ReturnRequestService {
 
         ReturnRequest saved = repository.save(returnRequest);
         auditTrailService.logCreated(saved);
+
+        dispatchNotification(client -> client.sendNotification(
+                saved.getId(),
+                customerRecipient(saved),
+                "RETURN_CREATED",
+                "EMAIL",
+                Map.of("itemName", saved.getItemName() != null ? saved.getItemName() : "",
+                        "amount", saved.getAmount() != null ? saved.getAmount() : 0.0)
+        ));
+
         return saved;
     }
 
@@ -80,6 +120,16 @@ public class ReturnRequestService {
         existing.setStage(input.getStage());
         ReturnRequest saved = repository.save(existing);
         auditTrailService.logStatusUpdated(saved, previousStage, input.getStage());
+
+        dispatchNotification(client -> client.sendNotification(
+                saved.getId(),
+                customerRecipient(saved),
+                "STATUS_UPDATED",
+                "EMAIL",
+                Map.of("stage", saved.getStage() != null ? saved.getStage().name() : "",
+                        "itemName", saved.getItemName() != null ? saved.getItemName() : "")
+        ));
+
         return saved;
     }
 
@@ -116,7 +166,20 @@ public class ReturnRequestService {
         existing.setStage(ReturnStage.INSPECTED);
 
         ReturnRequest saved = repository.save(existing);
-        auditTrailService.logStatusUpdated(saved, previousStage, ReturnStage.INSPECTED);
+        auditTrailService.logInspection(saved, previousStage);
+
+        dispatchNotification(client -> client.sendNotification(
+                saved.getId(),
+                customerRecipient(saved),
+                "RETURN_INSPECTED",
+                "EMAIL",
+                Map.of(
+                        "condition", String.valueOf(saved.getInspectionCondition()),
+                        "disposition", String.valueOf(saved.getDisposition()),
+                        "itemName", saved.getItemName() != null ? saved.getItemName() : ""
+                )
+        ));
+
         return saved;
     }
 
@@ -168,7 +231,16 @@ public class ReturnRequestService {
             existing.setStage(ReturnStage.REFUND_APPROVED);
             existing.setRefundStatus(RefundStatus.APPROVED);
             ReturnRequest saved = repository.save(existing);
-            auditTrailService.logStatusUpdated(saved, previousStage, ReturnStage.REFUND_APPROVED);
+            auditTrailService.logRefundDecision(saved, previousStage, ReturnStage.REFUND_APPROVED, "APPROVE");
+
+            dispatchNotification(client -> client.sendNotification(
+                    saved.getId(),
+                    customerRecipient(saved),
+                    "REFUND_APPROVED",
+                    "EMAIL",
+                    Map.of("amount", saved.getAmount() != null ? saved.getAmount() : 0.0)
+            ));
+
             return saved;
         }
 
@@ -176,15 +248,72 @@ public class ReturnRequestService {
             existing.setStage(ReturnStage.INSPECTED);
             existing.setRefundStatus(RefundStatus.FAILED);
             ReturnRequest saved = repository.save(existing);
-            auditTrailService.logStatusUpdated(saved, previousStage, ReturnStage.INSPECTED);
+            auditTrailService.logRefundDecision(saved, previousStage, ReturnStage.INSPECTED, "REJECT");
+
+            dispatchNotification(client -> client.sendNotification(
+                    saved.getId(),
+                    customerRecipient(saved),
+                    "REFUND_REJECTED",
+                    "EMAIL",
+                    Map.of("reason", "Warehouse inspection rejection")
+            ));
+
             return saved;
         }
 
         throw new IllegalArgumentException("decision must be APPROVE or REJECT");
     }
 
+    /** Apply a payment-gateway style callback after refund approval. */
+    public ReturnRequest applyRefundCallback(String id, RefundCallbackRequest input) {
+        ReturnRequest existing = getReturnRequestById(id);
+        ReturnStage previousStage = existing.getStage();
+        String status = input.getStatus() == null ? "" : input.getStatus().trim().toUpperCase(Locale.ROOT);
+
+        if ("SUCCESS".equals(status)) {
+            existing.setStage(ReturnStage.REFUNDED);
+            existing.setRefundStatus(RefundStatus.PAID);
+        } else if ("FAILED".equals(status)) {
+            existing.setRefundStatus(RefundStatus.FAILED);
+        } else {
+            throw new IllegalArgumentException("status must be SUCCESS or FAILED");
+        }
+
+        ReturnRequest saved = repository.save(existing);
+        auditTrailService.logRefundCallback(saved, previousStage, status);
+
+        dispatchNotification(client -> client.sendNotification(
+                saved.getId(),
+                customerRecipient(saved),
+                "STATUS_UPDATED",
+                "EMAIL",
+                Map.of(
+                        "stage", saved.getStage() != null ? saved.getStage().name() : "",
+                        "itemName", saved.getItemName() != null ? saved.getItemName() : "",
+                        "transactionId", input.getTransactionId() != null ? input.getTransactionId() : ""
+                )
+        ));
+
+        return saved;
+    }
+
     /** Build operations analytics payload from return records. */
     public Map<String, Object> getOperationsAnalytics() {
+        if (analyticsServiceClient != null && analyticsServiceClient.isPresent()) {
+            try {
+                Map<String, Object> remote = analyticsServiceClient.get().fetchDashboard();
+                if (remote != null && remote.get("kpis") != null) {
+                    return remote;
+                }
+            } catch (Exception ex) {
+                log.warn("Analytics service unavailable, computing locally: {}", ex.getMessage());
+            }
+        }
+
+        return computeLocalOperationsAnalytics();
+    }
+
+    private Map<String, Object> computeLocalOperationsAnalytics() {
         List<ReturnRequest> rows = repository.findAll();
 
         int totalReturns = rows.size();
@@ -253,6 +382,13 @@ public class ReturnRequestService {
         // Keep 404 behavior consistent if the return itself does not exist.
         getReturnRequestById(id);
         return auditTrailService.getEvents(id);
+    }
+
+    private String customerRecipient(ReturnRequest request) {
+        String orderId = request.getOrderId() == null || request.getOrderId().isBlank()
+                ? "unknown"
+                : request.getOrderId();
+        return "customer+" + orderId + "@capsule.local";
     }
 
     private String syntheticCustomerName(String orderId) {

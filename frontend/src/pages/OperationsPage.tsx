@@ -3,13 +3,14 @@ import { KpiCards } from '../features/operations/components/KpiCards'
 import { AgeingChart } from '../features/operations/components/AgeingChart'
 import { RefundStatusChart } from '../features/operations/components/RefundStatusChart'
 import { RecoverySummary } from '../features/operations/components/RecoverySummary'
+import { AlertsPanel } from '../features/operations/components/AlertsPanel'
+import { AuditLogViewer } from '../features/operations/components/AuditLogViewer'
 import { useOperationsAnalytics } from '../features/operations/hooks/useOperationsAnalytics'
 
 /**
  * Inventory Operations dashboard: headline KPIs plus analytics charts
  * (return ageing, refund-status breakdown, recovery value by
- * disposition). Handles loading and error states against a mock
- * service (no backend).
+ * disposition). Backed by the analytics microservice using live return data.
  */
 export default function OperationsPage() {
   const { status, data, error, reload } = useOperationsAnalytics()
@@ -38,6 +39,7 @@ export default function OperationsPage() {
       {status === 'success' && data ? (
         <div className="space-y-6">
           <KpiCards kpis={data.kpis} />
+          <AlertsPanel alerts={data.alerts ?? []} />
 
           <div className="grid gap-6 lg:grid-cols-2">
             <AgeingChart data={data.ageing} />
@@ -45,6 +47,7 @@ export default function OperationsPage() {
           </div>
 
           <RecoverySummary data={data.recovery} />
+          <AuditLogViewer />
         </div>
       ) : null}
     </section>

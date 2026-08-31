@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { LoadingState, ErrorState } from '../components/common/StateViews'
 import { InspectionQueueTable } from '../features/inspector/components/InspectionQueueTable'
 import { InspectionDetail } from '../features/inspector/components/InspectionDetail'
+import { AuditTrailsSection } from '../features/inspector/components/AuditTrailsSection'
 import { useInspectionQueue } from '../features/inspector/hooks/useInspectionQueue'
 import type {
   InspectionItem,
@@ -49,7 +50,13 @@ export default function InspectorPage() {
       ) : null}
 
       {status === 'success' ? (
-        <InspectionQueueTable items={items} onInspect={setSelected} />
+        <div className="space-y-6">
+          <InspectionQueueTable items={items} onInspect={setSelected} />
+          <AuditTrailsSection 
+            title="Inspector Audit Trails"
+            description="View detailed audit logs for any return request."
+          />
+        </div>
       ) : null}
 
       {selected ? (

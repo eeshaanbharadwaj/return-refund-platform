@@ -4,15 +4,24 @@ import { Button } from '../../../components/ui/Button'
 import { AuditTrail } from '../../customer/components/AuditTrail'
 import { fetchAuditLogs, type AuditLogEntry } from '../../customer/services/auditService'
 
-interface AuditLogViewerProps {
-  returnRequestId?: string
+interface AuditTrailsSectionProps {
+  /** Optional initial return request ID to load */
+  initialReturnId?: string
+  /** Section title */
+  title?: string
+  /** Section description */
+  description?: string
 }
 
 /**
- * Audit log viewer for Operations role to view audit trails for specific returns.
- * Allows searching by return request ID.
+ * Dedicated Audit Trails section for staff dashboards.
+ * Allows viewing audit logs for specific return requests.
  */
-export function AuditLogViewer({ returnRequestId: initialReturnId }: AuditLogViewerProps) {
+export function AuditTrailsSection({ 
+  initialReturnId, 
+  title = "Audit Trails",
+  description = "View detailed audit logs for return requests."
+}: AuditTrailsSectionProps) {
   const [searchId, setSearchId] = useState(initialReturnId ?? '')
   const [auditEntries, setAuditEntries] = useState<AuditLogEntry[]>([])
   const [auditLoading, setAuditLoading] = useState(false)
@@ -48,8 +57,8 @@ export function AuditLogViewer({ returnRequestId: initialReturnId }: AuditLogVie
   return (
     <Card>
       <CardHeader
-        title="Audit Log Viewer"
-        description="View audit trails for any return request."
+        title={title}
+        description={description}
       />
       <div className="px-5 pb-5 space-y-4">
         {/* Search input */}
@@ -65,7 +74,7 @@ export function AuditLogViewer({ returnRequestId: initialReturnId }: AuditLogVie
             }}
           />
           <Button onClick={handleSearch} disabled={!searchId.trim() || auditLoading}>
-            {auditLoading ? 'Loading...' : 'Search'}
+            {auditLoading ? 'Loading...' : 'View Trail'}
           </Button>
         </div>
 
@@ -86,7 +95,11 @@ export function AuditLogViewer({ returnRequestId: initialReturnId }: AuditLogVie
           <p className="text-sm text-ink-500">
             No audit logs found for return request ID: {searchId}
           </p>
-        ) : null}
+        ) : (
+          <p className="text-sm text-ink-400">
+            Enter a return request ID above to view its audit trail.
+          </p>
+        )}
       </div>
     </Card>
   )

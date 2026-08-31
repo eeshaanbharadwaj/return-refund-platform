@@ -3,6 +3,7 @@ import { LoadingState, ErrorState } from '../components/common/StateViews'
 import { PendingRefundsTable } from '../features/analyst/components/PendingRefundsTable'
 import { ReconciliationTable } from '../features/analyst/components/ReconciliationTable'
 import { RefundDecisionModal } from '../features/analyst/components/RefundDecisionModal'
+import { AuditTrailsSection } from '../features/analyst/components/AuditTrailsSection'
 import { useAnalystDashboard } from '../features/analyst/hooks/useAnalystDashboard'
 import type {
   PendingRefund,
@@ -54,6 +55,10 @@ export default function AnalystPage() {
         <div className="space-y-6">
           <PendingRefundsTable refunds={pending} onReview={setSelected} />
           <ReconciliationTable entries={reconciliation} />
+          <AuditTrailsSection 
+            title="Analyst Audit Trails"
+            description="View detailed audit logs for any return request."
+          />
         </div>
       ) : null}
 

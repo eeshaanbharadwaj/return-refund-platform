@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Modal } from '../../../components/ui/Modal'
 import { Button } from '../../../components/ui/Button'
 import { Badge } from '../../../components/ui/Badge'
@@ -10,8 +10,6 @@ import type {
   RefundDecisionInput,
   InspectionOutcome,
 } from '../types/refunds'
-import { AuditTrail } from '../../customer/components/AuditTrail'
-import { fetchAuditLogs, type AuditLogEntry } from '../../customer/services/auditService'
 
 interface RefundDecisionModalProps {
   refund: PendingRefund
@@ -52,26 +50,6 @@ export function RefundDecisionModal({
 }: RefundDecisionModalProps) {
   const [rejecting, setRejecting] = useState(false)
   const [rejectionReason, setRejectionReason] = useState('')
-  const [auditEntries, setAuditEntries] = useState<AuditLogEntry[]>([])
-  const [auditLoading, setAuditLoading] = useState(true)
-
-  useEffect(() => {
-    let cancelled = false
-    setAuditLoading(true)
-    void fetchAuditLogs(refund.id)
-      .then((entries) => {
-        if (!cancelled) setAuditEntries(entries)
-      })
-      .catch(() => {
-        if (!cancelled) setAuditEntries([])
-      })
-      .finally(() => {
-        if (!cancelled) setAuditLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [refund.id])
 
   const canReject = rejectionReason.trim().length > 0
 
@@ -142,12 +120,6 @@ export function RefundDecisionModal({
             />
           </div>
         ) : null}
-
-        {/* Audit trail */}
-        <div className="space-y-2">
-          <p className="text-sm font-medium text-ink-700">Audit trail</p>
-          <AuditTrail entries={auditEntries} loading={auditLoading} />
-        </div>
 
         {/* Actions */}
         <div className="flex items-center justify-end gap-2 pt-1">

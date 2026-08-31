@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Modal, OptionCards } from '../../../components/ui/Modal'
 import { Button } from '../../../components/ui/Button'
 import { formatCurrency, formatDate } from '../../../lib/format'
@@ -9,8 +9,6 @@ import type {
   Disposition,
   InspectionResult,
 } from '../types/inspection'
-import { AuditTrail } from '../../customer/components/AuditTrail'
-import { fetchAuditLogs, type AuditLogEntry } from '../../customer/services/auditService'
 
 interface InspectionDetailProps {
   item: InspectionItem
@@ -50,26 +48,6 @@ export function InspectionDetail({
   const [disposition, setDisposition] = useState<Disposition | ''>(
     item.disposition ?? '',
   )
-  const [auditEntries, setAuditEntries] = useState<AuditLogEntry[]>([])
-  const [auditLoading, setAuditLoading] = useState(true)
-
-  useEffect(() => {
-    let cancelled = false
-    setAuditLoading(true)
-    void fetchAuditLogs(item.id)
-      .then((entries) => {
-        if (!cancelled) setAuditEntries(entries)
-      })
-      .catch(() => {
-        if (!cancelled) setAuditEntries([])
-      })
-      .finally(() => {
-        if (!cancelled) setAuditLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [item.id])
 
   const canSave = Boolean(condition && disposition)
 
@@ -115,11 +93,6 @@ export function InspectionDetail({
             value={disposition}
             onChange={setDisposition}
           />
-        </div>
-
-        <div className="space-y-2">
-          <p className="text-sm font-medium text-ink-700">Audit trail</p>
-          <AuditTrail entries={auditEntries} loading={auditLoading} />
         </div>
 
         {/* Actions */}

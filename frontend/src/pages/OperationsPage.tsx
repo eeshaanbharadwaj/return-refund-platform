@@ -4,7 +4,7 @@ import { AgeingChart } from '../features/operations/components/AgeingChart'
 import { RefundStatusChart } from '../features/operations/components/RefundStatusChart'
 import { RecoverySummary } from '../features/operations/components/RecoverySummary'
 import { AlertsPanel } from '../features/operations/components/AlertsPanel'
-import { AuditLogViewer } from '../features/operations/components/AuditLogViewer'
+import { AuditTrailsSection } from '../features/operations/components/AuditTrailsSection'
 import { useOperationsAnalytics } from '../features/operations/hooks/useOperationsAnalytics'
 
 /**
@@ -47,7 +47,10 @@ export default function OperationsPage() {
           </div>
 
           <RecoverySummary data={data.recovery} />
-          <AuditLogViewer />
+          <AuditTrailsSection 
+            title="Operations Audit Trails"
+            description="View detailed audit logs for any return request."
+          />
         </div>
       ) : null}
     </section>

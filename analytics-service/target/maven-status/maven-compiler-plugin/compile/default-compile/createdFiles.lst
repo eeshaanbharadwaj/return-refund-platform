@@ -1,0 +1,17 @@
+com\capsule\analytics\dto\KpiMetricDto.class
+com\capsule\analytics\dto\OperationsAlertDto.class
+com\capsule\analytics\service\AnalyticsComputationService.class
+com\capsule\analytics\dto\ReturnSummaryDto.class
+com\capsule\analytics\config\OpenApiConfig.class
+com\capsule\analytics\AnalyticsServiceApplication.class
+com\capsule\analytics\dto\StatusSliceDto.class
+com\capsule\analytics\dto\RefundRateDto.class
+com\capsule\analytics\client\ReturnServiceClient$1.class
+com\capsule\analytics\controller\AnalyticsController.class
+com\capsule\analytics\dto\DashboardAnalyticsResponse.class
+com\capsule\analytics\client\ReturnServiceClient.class
+com\capsule\analytics\config\RestClientConfig.class
+com\capsule\analytics\dto\RecoverySliceDto.class
+com\capsule\analytics\controller\IndexController.class
+com\capsule\analytics\dto\AgeingBucketDto.class
+com\capsule\analytics\exception\GlobalExceptionHandler.class

@@ -17,3 +17,7 @@ export const AUDIT_API_BASE =
 export const NOTIFICATION_API_BASE =
   import.meta.env.VITE_NOTIFICATION_API_BASE_URL?.trim() ||
   'http://localhost:8081/api/notifications'
+
+export const FEEDBACK_API_BASE =
+  import.meta.env.VITE_FEEDBACK_API_BASE_URL?.trim() ||
+  'http://localhost:8084/api/feedback'

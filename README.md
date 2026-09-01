@@ -23,6 +23,7 @@ The **Return & Refund Platform** addresses these challenges by offering a unifie
 - **Inventory Disposition**: Route inspected items to resale, refurbishment, or disposal.
 - **Operations Dashboard & Analytics**: Monitor return backlogs, approval rates, average processing times, and system metrics.
 - **Traceable Audit Log**: Maintain an append-only audit trail of state changes, inspection outcomes, and financial approvals.
+- **Customer Feedback System**: Allow customers to submit 1-5 star ratings and comments after refund completion, displayed on Operations Dashboard with analytics.
 
 ---
 
@@ -67,6 +68,9 @@ The **Return & Refund Platform** addresses these challenges by offering a unifie
 .
 ├── backend/          # Java Spring Boot REST API & MongoDB persistence layer
 ├── frontend/         # React + TypeScript SPA with role-based dashboards
+├── audit-service/    # Centralized Audit Microservice
+├── notification-service/ # Notification Microservice
+├── feedback-service/ # Customer Feedback Microservice
 ├── express-api/      # Optional Node.js Express service (mock/proxy/middleware)
 ├── docs/             # Requirements documents (BRD, FRD, User Stories, Architecture)
 ├── docker-compose.yml# Container orchestration configuration
@@ -121,6 +125,15 @@ npm install
 npm start
 ```
 - **Express Base URL**: `http://localhost:3000`
+
+### 5. Start the Feedback Service
+```bash
+cd feedback-service
+mvn clean spring-boot:run
+```
+- **Feedback Service Base URL**: `http://localhost:8084`
+- **Swagger / OpenAPI Documentation**: `http://localhost:8084/swagger-ui.html`
+- **Health Endpoint**: `http://localhost:8084/actuator/health`
 
 ---
 

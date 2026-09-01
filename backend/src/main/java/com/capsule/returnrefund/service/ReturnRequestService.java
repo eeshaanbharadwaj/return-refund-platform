@@ -209,6 +209,7 @@ public class ReturnRequestService {
                 r.put("itemName", row.getItemName());
                 r.put("amount", row.getAmount());
                 r.put("status", toRefundStatusValue(row.getRefundStatus()));
+                r.put("stage", row.getStage() != null ? row.getStage().name() : "");
                 r.put("updatedAt", row.getInspectedAt() != null ? row.getInspectedAt() : row.getRequestedAt());
                 reconciliation.add(r);
             }

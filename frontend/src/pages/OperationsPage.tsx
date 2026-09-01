@@ -6,6 +6,7 @@ import { RecoverySummary } from '../features/operations/components/RecoverySumma
 import { AlertsPanel } from '../features/operations/components/AlertsPanel'
 import { AuditTrailsSection } from '../features/operations/components/AuditTrailsSection'
 import { useOperationsAnalytics } from '../features/operations/hooks/useOperationsAnalytics'
+import { FeedbackDashboard } from '../features/feedback/components/FeedbackDashboard'
 
 /**
  * Inventory Operations dashboard: headline KPIs plus analytics charts
@@ -47,6 +48,9 @@ export default function OperationsPage() {
           </div>
 
           <RecoverySummary data={data.recovery} />
+          
+          <FeedbackDashboard />
+          
           <AuditTrailsSection 
             title="Operations Audit Trails"
             description="View detailed audit logs for any return request."

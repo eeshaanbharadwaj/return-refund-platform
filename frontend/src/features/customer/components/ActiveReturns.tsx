@@ -6,6 +6,7 @@ import { StatusTimeline } from './StatusTimeline'
 import { formatCurrency, formatDate } from '../../../lib/format'
 import { RETURN_STAGE_META } from '../types/returns'
 import type { ReturnRequest, ReturnStage } from '../types/returns'
+import { FeedbackForm } from '../../feedback/components/FeedbackForm'
 
 interface ActiveReturnsProps {
   returns: ReturnRequest[]
@@ -86,6 +87,11 @@ export function ActiveReturns({ returns }: ActiveReturnsProps) {
               {/* Lifecycle timeline */}
               <div className="rounded-lg border border-ink-100 bg-ink-50/50 p-4">
                 <StatusTimeline current={ret.stage} />
+              </div>
+
+              {/* Feedback form - only shown when refund is completed */}
+              <div className="flex items-center justify-between pt-2">
+                <FeedbackForm returnRequest={ret} />
               </div>
             </li>
           ))}

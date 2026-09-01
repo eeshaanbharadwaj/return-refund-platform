@@ -71,4 +71,6 @@ export interface ReconciliationEntry {
   status: RefundStatus
   /** ISO date of the last status change. */
   updatedAt: string
+  /** Current lifecycle stage for determining if callback can be triggered */
+  stage?: string
 }

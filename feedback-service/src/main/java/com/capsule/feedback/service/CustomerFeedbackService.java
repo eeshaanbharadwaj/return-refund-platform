@@ -1,0 +1,166 @@
+package com.capsule.feedback.service;
+
+import com.capsule.feedback.client.ReturnServiceClient;
+import com.capsule.feedback.dto.CreateFeedbackRequest;
+import com.capsule.feedback.dto.FeedbackResponse;
+import com.capsule.feedback.dto.OperationsDashboardResponse;
+import com.capsule.feedback.exception.DuplicateFeedbackException;
+import com.capsule.feedback.exception.FeedbackNotFoundException;
+import com.capsule.feedback.exception.RefundNotCompletedException;
+import com.capsule.feedback.model.CustomerFeedback;
+import com.capsule.feedback.repository.CustomerFeedbackRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+public class CustomerFeedbackService {
+
+    private static final Logger log = LoggerFactory.getLogger(CustomerFeedbackService.class);
+
+    private final CustomerFeedbackRepository repository;
+    private final ReturnServiceClient returnServiceClient;
+
+    public CustomerFeedbackService(CustomerFeedbackRepository repository,
+                                   ReturnServiceClient returnServiceClient) {
+        this.repository = repository;
+        this.returnServiceClient = returnServiceClient;
+    }
+
+    public FeedbackResponse createFeedback(CreateFeedbackRequest request) {
+        // Check if feedback already exists for this return request
+        if (repository.existsByReturnRequestId(request.getReturnRequestId())) {
+            throw new DuplicateFeedbackException(request.getReturnRequestId());
+        }
+
+        // Validate that the refund is completed before allowing feedback
+        validateRefundCompleted(request.getReturnRequestId());
+
+        CustomerFeedback feedback = new CustomerFeedback();
+        feedback.setReturnRequestId(request.getReturnRequestId());
+        feedback.setOrderId(request.getOrderId());
+        feedback.setItemName(request.getItemName());
+        feedback.setRating(request.getRating());
+        feedback.setComment(request.getComment());
+        feedback.setCustomerEmail(request.getCustomerEmail() != null ? 
+            request.getCustomerEmail() : "customer+" + request.getOrderId() + "@capsule.local");
+        feedback.setSubmittedAt(LocalDateTime.now());
+
+        CustomerFeedback saved = repository.save(feedback);
+        log.info("Feedback created for return request: {}", request.getReturnRequestId());
+        
+        return toResponse(saved);
+    }
+
+    public FeedbackResponse getFeedbackById(String id) {
+        CustomerFeedback feedback = repository.findById(id)
+                .orElseThrow(() -> new FeedbackNotFoundException(id));
+        return toResponse(feedback);
+    }
+
+    public FeedbackResponse getFeedbackByReturnRequestId(String returnRequestId) {
+        CustomerFeedback feedback = repository.findByReturnRequestId(returnRequestId)
+                .orElseThrow(() -> new FeedbackNotFoundException(returnRequestId));
+        return toResponse(feedback);
+    }
+
+    public List<FeedbackResponse> getAllFeedback() {
+        return repository.findAll().stream()
+                .map(this::toResponse)
+                .collect(Collectors.toList());
+    }
+
+    public OperationsDashboardResponse getOperationsDashboard() {
+        List<CustomerFeedback> allFeedback = repository.findAll();
+        
+        if (allFeedback.isEmpty()) {
+            return new OperationsDashboardResponse();
+        }
+
+        // Calculate average rating
+        double averageRating = allFeedback.stream()
+                .mapToInt(CustomerFeedback::getRating)
+                .average()
+                .orElse(0.0);
+
+        // Rating distribution
+        Map<Integer, Long> ratingDistribution = allFeedback.stream()
+                .collect(Collectors.groupingBy(
+                    CustomerFeedback::getRating,
+                    Collectors.counting()
+                ));
+
+        // Recent feedback (last 10)
+        List<FeedbackResponse> recentFeedback = allFeedback.stream()
+                .sorted((f1, f2) -> f2.getSubmittedAt().compareTo(f1.getSubmittedAt()))
+                .limit(10)
+                .map(this::toResponse)
+                .collect(Collectors.toList());
+
+        // Recent comments (last 5 with comments)
+        List<String> recentComments = allFeedback.stream()
+                .filter(f -> f.getComment() != null && !f.getComment().trim().isEmpty())
+                .sorted((f1, f2) -> f2.getSubmittedAt().compareTo(f1.getSubmittedAt()))
+                .limit(5)
+                .map(CustomerFeedback::getComment)
+                .collect(Collectors.toList());
+
+        OperationsDashboardResponse response = new OperationsDashboardResponse();
+        response.setAverageRating(Math.round(averageRating * 10.0) / 10.0); // Round to 1 decimal
+        response.setTotalFeedbackCount((long) allFeedback.size());
+        response.setRecentFeedback(recentFeedback);
+        response.setRatingDistribution(ratingDistribution);
+        response.setRecentComments(recentComments);
+
+        return response;
+    }
+
+    public void deleteFeedback(String id) {
+        if (!repository.existsById(id)) {
+            throw new FeedbackNotFoundException(id);
+        }
+        repository.deleteById(id);
+        log.info("Feedback deleted with id: {}", id);
+    }
+
+    private void validateRefundCompleted(String returnRequestId) {
+        try {
+            Map<String, Object> returnRequest = returnServiceClient.getReturnRequest(returnRequestId);
+            
+            if (returnRequest == null) {
+                throw new RefundNotCompletedException(returnRequestId);
+            }
+
+            String stage = (String) returnRequest.get("stage");
+            String refundStatus = (String) returnRequest.get("refundStatus");
+
+            // Allow feedback only when stage is REFUNDED and refundStatus is PAID
+            if (!"REFUNDED".equals(stage) || !"PAID".equals(refundStatus)) {
+                throw new RefundNotCompletedException(returnRequestId);
+            }
+
+        } catch (RefundNotCompletedException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Failed to validate refund completion for return request: {}", returnRequestId, e);
+            throw new RefundNotCompletedException(returnRequestId);
+        }
+    }
+
+    private FeedbackResponse toResponse(CustomerFeedback feedback) {
+        FeedbackResponse response = new FeedbackResponse();
+        response.setId(feedback.getId());
+        response.setReturnRequestId(feedback.getReturnRequestId());
+        response.setOrderId(feedback.getOrderId());
+        response.setItemName(feedback.getItemName());
+        response.setRating(feedback.getRating());
+        response.setComment(feedback.getComment());
+        response.setCustomerEmail(feedback.getCustomerEmail());
+        response.setSubmittedAt(feedback.getSubmittedAt());
+        return response;
+    }
+}

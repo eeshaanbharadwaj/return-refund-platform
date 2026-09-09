@@ -1,0 +1,112 @@
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: mongodb
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - capsule-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')", "--quiet"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  notification-service:
+    image: capsule/notification-service:latest
+    build:
+      context: ./notification-service
+      dockerfile: Dockerfile
+    container_name: notification-service
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      - SPRING_DATA_MONGODB_URI=mongodb://mongodb:27017/notification_db
+    networks:
+      - capsule-net
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  audit-service:
+    image: capsule/audit-service:latest
+    build:
+      context: ./audit-service
+      dockerfile: Dockerfile
+    container_name: audit-service
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
+    environment:
+      - SPRING_DATA_MONGODB_URI=mongodb://mongodb:27017/audit_db
+    networks:
+      - capsule-net
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  feedback-service:
+    image: capsule/feedback-service:latest
+    build:
+      context: ./feedback-service
+      dockerfile: Dockerfile
+    container_name: feedback-service
+    restart: unless-stopped
+    ports:
+      - "8084:8084"
+    environment:
+      - SPRING_DATA_MONGODB_URI=mongodb://mongodb:27017/capsule_feedback
+    networks:
+      - capsule-net
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  backend:
+    image: capsule/backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: backend
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_DATA_MONGODB_URI=mongodb://mongodb:27017/return_refund_db
+      - NOTIFICATION_SERVICE_URL=http://notification-service:8081/api/notifications
+      - AUDIT_SERVICE_URL=http://audit-service:8082/api/audit-logs
+    networks:
+      - capsule-net
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      notification-service:
+        condition: service_started
+      audit-service:
+        condition: service_started
+
+  frontend:
+    image: capsule/frontend:latest
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: frontend
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    networks:
+      - capsule-net
+    depends_on:
+      - backend
+
+networks:
+  capsule-net:
+    driver: bridge
+
+volumes:
+  mongodb_data:

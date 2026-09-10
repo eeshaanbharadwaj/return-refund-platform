@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: capsule-config
+  namespace: capsule
+  labels:
+    app.kubernetes.io/part-of: capsule
+data:
+  NOTIFICATION_SERVICE_URL: "http://notification-service:8081/api/notifications"
+  AUDIT_SERVICE_URL: "http://audit-service:8082/api/audit-logs"
+  FEEDBACK_SERVICE_URL: "http://feedback-service:8084/api/feedback"
+  RETURN_SERVICE_URL: "http://backend:8080"
+  MONGODB_HOST: "mongodb"
+  MONGODB_PORT: "27017"

@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: feedback-service
+  namespace: capsule
+  labels:
+    app: feedback-service
+spec:
+  type: NodePort
+  selector:
+    app: feedback-service
+  ports:
+  - name: http
+    port: 8084
+    targetPort: 8084
+    nodePort: 30084
+    protocol: TCP

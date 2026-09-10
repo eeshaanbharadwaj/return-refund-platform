@@ -2,9 +2,9 @@
 FROM node:20-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --prefer-offline --no-audit
 COPY . .
-RUN npx vite build
+RUN ./node_modules/.bin/vite build
 
 # ---- Stage 2: Serve with Nginx ----
 FROM nginx:1.27-alpine

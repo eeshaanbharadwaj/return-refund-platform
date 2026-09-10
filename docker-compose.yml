@@ -61,6 +61,7 @@ services:
       - "8084:8084"
     environment:
       - SPRING_DATA_MONGODB_URI=mongodb://mongodb:27017/capsule_feedback
+      - RETURN_SERVICE_URL=http://backend:8080
     networks:
       - capsule-net
     depends_on:

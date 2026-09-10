@@ -4,20 +4,20 @@
  */
 export const RETURNS_API_BASE =
   import.meta.env.VITE_RETURNS_API_BASE_URL?.trim() ||
-  'http://localhost:8080/api/returns'
+  '/api/returns'
 
 export const ANALYTICS_API_BASE =
   import.meta.env.VITE_ANALYTICS_API_BASE_URL?.trim() ||
-  'http://localhost:8083/api/analytics'
+  '/api/analytics'
 
 export const AUDIT_API_BASE =
   import.meta.env.VITE_AUDIT_API_BASE_URL?.trim() ||
-  'http://localhost:8082/api/audit-logs'
+  '/api/audit-logs'
 
 export const NOTIFICATION_API_BASE =
   import.meta.env.VITE_NOTIFICATION_API_BASE_URL?.trim() ||
-  'http://localhost:8081/api/notifications'
+  '/api/notifications'
 
 export const FEEDBACK_API_BASE =
   import.meta.env.VITE_FEEDBACK_API_BASE_URL?.trim() ||
-  'http://localhost:8084/api/feedback'
+  '/api/feedback'

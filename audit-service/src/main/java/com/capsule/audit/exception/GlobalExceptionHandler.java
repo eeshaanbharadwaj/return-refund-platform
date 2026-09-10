@@ -64,6 +64,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
     }
 
+    /**
+     * Catch-all for anything not handled by a more specific @ExceptionHandler
+     * above (e.g. NullPointerException from a coding bug, unexpected
+     * MongoDB driver exceptions). The full exception (with stack trace) is
+     * logged server-side for diagnosis, but the HTTP response intentionally
+     * omits ex.getMessage() - raw exception messages can leak internal
+     * details (Mongo connection strings, class/package names, query
+     * fragments) to API callers, which is a security/information-disclosure
+     * risk. Callers only see a generic message; full detail is in the logs.
+     */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGeneral(Exception ex) {
         log.error("Unhandled error in Audit Service", ex);
@@ -71,7 +81,7 @@ public class GlobalExceptionHandler {
         body.put("timestamp", LocalDateTime.now());
         body.put("status", HttpStatus.INTERNAL_SERVER_ERROR.value());
         body.put("error", "Internal Server Error");
-        body.put("message", ex.getMessage());
+        body.put("message", "An unexpected error occurred. Please try again later.");
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(body);
     }
 }

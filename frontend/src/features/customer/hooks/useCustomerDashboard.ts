@@ -47,8 +47,17 @@ export function useCustomerDashboard(): CustomerDashboardState {
   useEffect(() => {
     let cancelled = false
 
-    async function loadSideChannels(returnList: ReturnRequest[]) {
-      const notes = await fetchNotifications().catch(() => [] as LifecycleNotification[])
+    async function loadSideChannels() {
+      // Notifications are a secondary/best-effort data source for this
+      // dashboard: unlike orders/returns above, a failure here must not
+      // block or error out the whole page (the customer can still see and
+      // act on their orders/returns). We deliberately swallow the failure
+      // into an empty list, but log it so it is not completely invisible
+      // when diagnosing why notifications appear empty in production.
+      const notes = await fetchNotifications().catch((err) => {
+        console.warn('Failed to load lifecycle notifications:', err)
+        return [] as LifecycleNotification[]
+      })
 
       if (cancelled) return
       setNotifications(notes)
@@ -61,7 +70,7 @@ export function useCustomerDashboard(): CustomerDashboardState {
         setOrders(data.orders)
         setReturns(data.returns)
         setStatus('success')
-        await loadSideChannels(data.returns)
+        await loadSideChannels()
       } catch (err) {
         if (cancelled) return
         setError(
@@ -98,11 +107,17 @@ export function useCustomerDashboard(): CustomerDashboardState {
           simulateFailure: draft.simulateFailure,
         })
         setReturns((prev) => [created, ...prev])
+        // Best-effort, same rationale as loadSideChannels() above: the return
+        // was already created successfully, so a notification-fetch failure
+        // here must not surface as a submission error to the customer. Log
+        // for observability instead of failing silently with no trace.
         void fetchNotifications(created.id)
           .then((notes) => {
             setNotifications((prev) => [...notes, ...prev])
           })
-          .catch(() => undefined)
+          .catch((err) => {
+            console.warn('Failed to refresh notifications after return submission:', err)
+          })
         return true
       } catch (err) {
         setSubmitError(

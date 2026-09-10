@@ -88,7 +88,7 @@ public class ReturnAuditTrailService {
     private void writeEvent(ReturnRequest request,
                             String eventType,
                             ReturnStage previousStage,
-                            ReturnStage stage,
+                            ReturnStage newStage,
                             String actor,
                             String details) {
         if (auditServiceClient != null && auditServiceClient.isPresent()) {
@@ -104,12 +104,18 @@ public class ReturnAuditTrailService {
                         eventType,
                         actor,
                         previousStage != null ? previousStage.name() : null,
-                        stage != null ? stage.name() : null,
+                        newStage != null ? newStage.name() : null,
                         details,
                         meta
                 );
             } catch (Exception ex) {
-                log.debug("Could not dispatch audit event to Audit Service: {}", ex.getMessage());
+                // AuditServiceClient.recordAudit() is @Async and already logs+swallows
+                // its own transport failures at WARN, so this branch normally only
+                // catches unexpected local errors (e.g. building the `meta` map).
+                // Logged at WARN (not DEBUG) so it is not silently invisible in
+                // production logging configurations, matching the level used for
+                // the equivalent local MongoDB write failure below.
+                log.warn("Could not dispatch audit event to Audit Service: {}", ex.getMessage());
             }
         }
 
@@ -120,7 +126,7 @@ public class ReturnAuditTrailService {
         ReturnAuditEvent event = new ReturnAuditEvent();
         event.setReturnRequestId(request.getId());
         event.setEventType(eventType);
-        event.setStage(stage);
+        event.setStage(newStage);
         event.setActor(actor);
         event.setDetails(details);
         event.setOccurredAt(LocalDateTime.now());

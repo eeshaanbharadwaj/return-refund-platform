@@ -47,11 +47,14 @@ export function AuditTrailsSection({
       })
   }
 
-  // Load initial return ID if provided
+  // Load initial return ID if provided. Deferred via queueMicrotask so the
+  // resulting setState calls happen in a callback rather than synchronously
+  // during the effect body (avoids cascading-render lint/perf warning while
+  // preserving the original "auto-search on mount when preselected" behavior).
   useEffect(() => {
-    if (initialReturnId) {
-      handleSearch()
-    }
+    if (!initialReturnId) return
+    queueMicrotask(() => handleSearch())
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleSearch intentionally excluded: it is recreated each render and only needs to run once when initialReturnId is first provided.
   }, [initialReturnId])
 
   return (

@@ -64,11 +64,22 @@ public class ReturnRequestService {
         this(repository, auditTrailService, notificationServiceClient, java.util.Optional.empty());
     }
 
+    /**
+     * Fire-and-forget helper used by every lifecycle method below to notify
+     * the customer of a state change. Notification failures must never break
+     * the return/refund workflow itself, so any exception raised while
+     * building or sending the notification (e.g. the notification-service
+     * being unreachable) is caught here and logged at WARN instead of
+     * propagating - the caller's primary operation (save/update) has already
+     * completed successfully by the time this runs.
+     */
     private void dispatchNotification(java.util.function.Consumer<com.capsule.returnrefund.client.NotificationServiceClient> consumer) {
         if (notificationServiceClient != null && notificationServiceClient.isPresent()) {
             try {
                 consumer.accept(notificationServiceClient.get());
-            } catch (Exception ignored) {}
+            } catch (Exception ex) {
+                log.warn("Failed to dispatch customer notification: {}", ex.getMessage());
+            }
         }
     }
 
@@ -112,12 +123,31 @@ public class ReturnRequestService {
                 .orElseThrow(() -> new ReturnNotFoundException(id));
     }
 
+    /**
+     * Ordered lifecycle used to guard {@link #updateStatus}. Position in this
+     * list defines the only legal forward step (advance by exactly one stage);
+     * any other target (skipping ahead, or moving backward) is rejected.
+     * This closes DEF-003 (documented in docs/Testing.md) without changing the
+     * existing enum values or wire format.
+     */
+    private static final List<ReturnStage> STAGE_ORDER = List.of(
+            ReturnStage.REQUESTED,
+            ReturnStage.RECEIVED,
+            ReturnStage.INSPECTED,
+            ReturnStage.REFUND_APPROVED,
+            ReturnStage.REFUNDED
+    );
+
     /** Update the stage/status of an existing return request. */
     public ReturnRequest updateStatus(String id, UpdateStatusRequest input) {
         // Reuse the lookup above so we get the same not-found behaviour.
         ReturnRequest existing = getReturnRequestById(id);
         ReturnStage previousStage = existing.getStage();
-        existing.setStage(input.getStage());
+        ReturnStage targetStage = input.getStage();
+
+        validateStageTransition(previousStage, targetStage);
+
+        existing.setStage(targetStage);
         ReturnRequest saved = repository.save(existing);
         auditTrailService.logStatusUpdated(saved, previousStage, input.getStage());
 
@@ -191,27 +221,27 @@ public class ReturnRequestService {
 
         for (ReturnRequest row : rows) {
             if (row.getStage() == ReturnStage.INSPECTED && row.getRefundStatus() == RefundStatus.PENDING) {
-                Map<String, Object> p = new HashMap<>();
-                p.put("id", String.valueOf(row.getId()));
-                p.put("orderId", row.getOrderId());
-                p.put("itemName", row.getItemName());
-                p.put("customerName", syntheticCustomerName(row.getOrderId()));
-                p.put("amount", row.getAmount());
-                p.put("outcome", toConditionValue(row.getInspectionCondition()));
-                p.put("inspectedAt", row.getInspectedAt() != null ? row.getInspectedAt() : row.getRequestedAt());
-                pending.add(p);
+                Map<String, Object> pendingRow = new HashMap<>();
+                pendingRow.put("id", String.valueOf(row.getId()));
+                pendingRow.put("orderId", row.getOrderId());
+                pendingRow.put("itemName", row.getItemName());
+                pendingRow.put("customerName", syntheticCustomerName(row.getOrderId()));
+                pendingRow.put("amount", row.getAmount());
+                pendingRow.put("outcome", toConditionValue(row.getInspectionCondition()));
+                pendingRow.put("inspectedAt", row.getInspectedAt() != null ? row.getInspectedAt() : row.getRequestedAt());
+                pending.add(pendingRow);
             }
 
             if (row.getRefundStatus() != null && row.getStage() != ReturnStage.REQUESTED) {
-                Map<String, Object> r = new HashMap<>();
-                r.put("id", String.valueOf(row.getId()));
-                r.put("orderId", row.getOrderId());
-                r.put("itemName", row.getItemName());
-                r.put("amount", row.getAmount());
-                r.put("status", toRefundStatusValue(row.getRefundStatus()));
-                r.put("stage", row.getStage() != null ? row.getStage().name() : "");
-                r.put("updatedAt", row.getInspectedAt() != null ? row.getInspectedAt() : row.getRequestedAt());
-                reconciliation.add(r);
+                Map<String, Object> reconciliationRow = new HashMap<>();
+                reconciliationRow.put("id", String.valueOf(row.getId()));
+                reconciliationRow.put("orderId", row.getOrderId());
+                reconciliationRow.put("itemName", row.getItemName());
+                reconciliationRow.put("amount", row.getAmount());
+                reconciliationRow.put("status", toRefundStatusValue(row.getRefundStatus()));
+                reconciliationRow.put("stage", row.getStage() != null ? row.getStage().name() : "");
+                reconciliationRow.put("updatedAt", row.getInspectedAt() != null ? row.getInspectedAt() : row.getRequestedAt());
+                reconciliation.add(reconciliationRow);
             }
         }
 
@@ -224,6 +254,16 @@ public class ReturnRequestService {
     /** Apply analyst approve/reject decision on an inspected refund. */
     public ReturnRequest decideRefund(String id, RefundDecisionRequest input) {
         ReturnRequest existing = getReturnRequestById(id);
+
+        // TC-024 / DEF-003 residual-gap fix: a refund can only be decided once
+        // the item has actually been inspected. Without this guard an analyst
+        // could approve/reject a return that is still REQUESTED or RECEIVED,
+        // bypassing the warehouse inspection step entirely.
+        if (existing.getStage() != ReturnStage.INSPECTED) {
+            throw new IllegalArgumentException(
+                    "Cannot decide refund for return in stage " + existing.getStage()
+                            + ": the return must be INSPECTED before a refund decision can be made.");
+        }
 
         String decision = input.getDecision() == null ? "" : input.getDecision().trim().toUpperCase(Locale.ROOT);
         ReturnStage previousStage = existing.getStage();
@@ -268,6 +308,17 @@ public class ReturnRequestService {
     /** Apply a payment-gateway style callback after refund approval. */
     public ReturnRequest applyRefundCallback(String id, RefundCallbackRequest input) {
         ReturnRequest existing = getReturnRequestById(id);
+
+        // DEF-002 fix: if this exact idempotencyKey was already applied to this
+        // return, treat the callback as a safe no-op retry (e.g. payment-gateway
+        // webhook redelivery) and return the current state as-is instead of
+        // re-saving and re-logging the same financial event a second time.
+        String requestedKey = input.getIdempotencyKey();
+        if (requestedKey != null && requestedKey.equals(existing.getLastRefundCallbackIdempotencyKey())) {
+            log.info("Duplicate refund callback ignored for return {} (idempotencyKey={})", id, requestedKey);
+            return existing;
+        }
+
         ReturnStage previousStage = existing.getStage();
         String status = input.getStatus() == null ? "" : input.getStatus().trim().toUpperCase(Locale.ROOT);
 
@@ -279,6 +330,8 @@ public class ReturnRequestService {
         } else {
             throw new IllegalArgumentException("status must be SUCCESS or FAILED");
         }
+
+        existing.setLastRefundCallbackIdempotencyKey(requestedKey);
 
         ReturnRequest saved = repository.save(existing);
         auditTrailService.logRefundCallback(saved, previousStage, status);
@@ -383,6 +436,33 @@ public class ReturnRequestService {
         // Keep 404 behavior consistent if the return itself does not exist.
         getReturnRequestById(id);
         return auditTrailService.getEvents(id);
+    }
+
+    /**
+     * DEF-003 fix: enforce a strict, single-step forward lifecycle for
+     * {@code PUT /{id}/status}. Rejects backward regressions and any
+     * forward skip of more than one stage. {@code null} previousStage
+     * (should not normally happen once a return is created) is treated
+     * permissively to avoid masking unrelated data issues with a confusing
+     * validation error.
+     */
+    private void validateStageTransition(ReturnStage previousStage, ReturnStage targetStage) {
+        if (targetStage == null) {
+            throw new IllegalArgumentException("stage is required");
+        }
+        if (previousStage == null || previousStage == targetStage) {
+            return;
+        }
+
+        int previousIndex = STAGE_ORDER.indexOf(previousStage);
+        int targetIndex = STAGE_ORDER.indexOf(targetStage);
+
+        if (previousIndex < 0 || targetIndex < 0 || targetIndex != previousIndex + 1) {
+            throw new IllegalArgumentException(
+                    "Invalid stage transition from " + previousStage + " to " + targetStage
+                            + ": stages must advance one step at a time ("
+                            + "REQUESTED -> RECEIVED -> INSPECTED -> REFUND_APPROVED -> REFUNDED) and cannot move backward.");
+        }
     }
 
     private String customerRecipient(ReturnRequest request) {

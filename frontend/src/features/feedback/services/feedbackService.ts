@@ -6,6 +6,26 @@ import type {
   FeedbackError,
 } from '../types/feedback'
 
+/**
+ * Reads a friendly error message off a non-OK fetch Response.
+ *
+ * The backend normally returns a JSON body shaped like `FeedbackError`, but
+ * infrastructure-level failures (a proxy timeout, an HTML error page from a
+ * gateway, a plain-text 502/504) will not be valid JSON. Without this guard,
+ * `response.json()` itself throws a raw `SyntaxError` ('Unexpected token <
+ * in JSON') that replaces the intended friendly message and confuses users.
+ * Falling back to a generic, status-code-based message keeps failures
+ * user-readable regardless of what the failing layer actually returned.
+ */
+async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const errorData: FeedbackError = await response.json()
+    return errorData.message || fallback
+  } catch {
+    return `${fallback} (${response.status})`
+  }
+}
+
 class FeedbackService {
   async submitFeedback(request: CreateFeedbackRequest): Promise<CustomerFeedback> {
     const response = await fetch(`${FEEDBACK_API_BASE}`, {
@@ -17,8 +37,7 @@ class FeedbackService {
     })
 
     if (!response.ok) {
-      const errorData: FeedbackError = await response.json()
-      throw new Error(errorData.message || 'Failed to submit feedback')
+      throw new Error(await readErrorMessage(response, 'Failed to submit feedback'))
     }
 
     return response.json()
@@ -28,8 +47,7 @@ class FeedbackService {
     const response = await fetch(`${FEEDBACK_API_BASE}/return/${returnRequestId}`)
 
     if (!response.ok) {
-      const errorData: FeedbackError = await response.json()
-      throw new Error(errorData.message || 'Failed to fetch feedback')
+      throw new Error(await readErrorMessage(response, 'Failed to fetch feedback'))
     }
 
     return response.json()
@@ -39,8 +57,7 @@ class FeedbackService {
     const response = await fetch(`${FEEDBACK_API_BASE}/operations/dashboard`)
 
     if (!response.ok) {
-      const errorData: FeedbackError = await response.json()
-      throw new Error(errorData.message || 'Failed to fetch dashboard data')
+      throw new Error(await readErrorMessage(response, 'Failed to fetch dashboard data'))
     }
 
     return response.json()
@@ -50,8 +67,7 @@ class FeedbackService {
     const response = await fetch(`${FEEDBACK_API_BASE}`)
 
     if (!response.ok) {
-      const errorData: FeedbackError = await response.json()
-      throw new Error(errorData.message || 'Failed to fetch feedback')
+      throw new Error(await readErrorMessage(response, 'Failed to fetch feedback'))
     }
 
     return response.json()
@@ -63,8 +79,7 @@ class FeedbackService {
     })
 
     if (!response.ok) {
-      const errorData: FeedbackError = await response.json()
-      throw new Error(errorData.message || 'Failed to delete feedback')
+      throw new Error(await readErrorMessage(response, 'Failed to delete feedback'))
     }
   }
 }

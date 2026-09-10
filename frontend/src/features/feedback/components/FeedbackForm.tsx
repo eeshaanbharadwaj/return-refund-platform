@@ -83,7 +83,7 @@ function FeedbackModal({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
-  const successTimerRef = useRef<NodeJS.Timeout | null>(null)
+  const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Validate form before submission
   const isFormValid = rating > 0
@@ -357,7 +357,15 @@ export function FeedbackForm({ returnRequest, onSuccess }: FeedbackFormProps) {
           setHasSubmitted(true)
         }
       } catch (err) {
-        // Feedback doesn't exist, which is expected initially
+        // NOTE: this catch is reached both for the expected "no feedback
+        // submitted yet" case (backend 404) AND for any other failure
+        // (network error, 500, malformed response) - feedbackService does
+        // not currently expose the HTTP status to distinguish them. We
+        // deliberately keep the existing behavior (treat any failure as
+        // "not yet submitted" so the form stays usable) rather than
+        // blocking the customer, but we log unexpected failures so a real
+        // backend outage is still visible during troubleshooting.
+        console.warn('Could not confirm existing feedback status:', err)
         if (isMounted) {
           setHasSubmitted(false)
         }

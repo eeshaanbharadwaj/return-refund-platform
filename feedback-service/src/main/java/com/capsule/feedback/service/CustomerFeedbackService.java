@@ -7,6 +7,7 @@ import com.capsule.feedback.dto.OperationsDashboardResponse;
 import com.capsule.feedback.exception.DuplicateFeedbackException;
 import com.capsule.feedback.exception.FeedbackNotFoundException;
 import com.capsule.feedback.exception.RefundNotCompletedException;
+import com.capsule.feedback.exception.ReturnServiceUnavailableException;
 import com.capsule.feedback.model.CustomerFeedback;
 import com.capsule.feedback.repository.CustomerFeedbackRepository;
 import org.slf4j.Logger;
@@ -31,6 +32,15 @@ public class CustomerFeedbackService {
         this.returnServiceClient = returnServiceClient;
     }
 
+    /**
+     * Creates a new customer feedback entry after validating business preconditions.
+     * - Rejects duplicates for the same returnRequestId (409 via DuplicateFeedbackException).
+     * - Verifies the associated return is REFUNDED and PAID before accepting feedback
+     *   (RefundNotCompletedException on violation; ReturnServiceUnavailableException on upstream failure).
+     *
+     * @param request input payload from the API layer (validated there)
+     * @return persisted FeedbackResponse DTO
+     */
     public FeedbackResponse createFeedback(CreateFeedbackRequest request) {
         // Check if feedback already exists for this return request
         if (repository.existsByReturnRequestId(request.getReturnRequestId())) {
@@ -62,6 +72,13 @@ public class CustomerFeedbackService {
         return toResponse(feedback);
     }
 
+    /**
+     * Looks up feedback by the associated return request identifier.
+     *
+     * @param returnRequestId the return request id
+     * @return FeedbackResponse for the given return request
+     * @throws FeedbackNotFoundException when not present in the repository
+     */
     public FeedbackResponse getFeedbackByReturnRequestId(String returnRequestId) {
         CustomerFeedback feedback = repository.findByReturnRequestId(returnRequestId)
                 .orElseThrow(() -> new FeedbackNotFoundException(returnRequestId));
@@ -74,11 +91,26 @@ public class CustomerFeedbackService {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * Builds operational analytics for feedback consumers (average rating,
+     * distribution, recent feedback/comments). Returns empty-safe collections
+     * when there is no data yet to avoid null-handling in callers.
+     *
+     * @return OperationsDashboardResponse with aggregate metrics
+     */
     public OperationsDashboardResponse getOperationsDashboard() {
         List<CustomerFeedback> allFeedback = repository.findAll();
-        
+
         if (allFeedback.isEmpty()) {
-            return new OperationsDashboardResponse();
+            // DEF-001 fix: return empty-safe collections instead of nulls so callers
+            // (including this service's own consumers) can safely call .size() etc.
+            // averageRating/totalFeedbackCount intentionally remain null to signal
+            // "no data yet" without forcing a misleading 0.0/0 value.
+            OperationsDashboardResponse emptyResponse = new OperationsDashboardResponse();
+            emptyResponse.setRecentFeedback(new ArrayList<>());
+            emptyResponse.setRatingDistribution(new HashMap<>());
+            emptyResponse.setRecentComments(new ArrayList<>());
+            return emptyResponse;
         }
 
         // Calculate average rating
@@ -128,25 +160,27 @@ public class CustomerFeedbackService {
     }
 
     private void validateRefundCompleted(String returnRequestId) {
+        Map<String, Object> returnRequest;
         try {
-            Map<String, Object> returnRequest = returnServiceClient.getReturnRequest(returnRequestId);
-            
-            if (returnRequest == null) {
-                throw new RefundNotCompletedException(returnRequestId);
-            }
-
-            String stage = (String) returnRequest.get("stage");
-            String refundStatus = (String) returnRequest.get("refundStatus");
-
-            // Allow feedback only when stage is REFUNDED and refundStatus is PAID
-            if (!"REFUNDED".equals(stage) || !"PAID".equals(refundStatus)) {
-                throw new RefundNotCompletedException(returnRequestId);
-            }
-
-        } catch (RefundNotCompletedException e) {
-            throw e;
+            returnRequest = returnServiceClient.getReturnRequest(returnRequestId);
         } catch (Exception e) {
-            log.error("Failed to validate refund completion for return request: {}", returnRequestId, e);
+            // DEF-005 fix: a network/upstream failure while calling the backend
+            // return-service is NOT the same thing as "the refund is genuinely
+            // not complete" - surface it as a distinct 503 instead of masking
+            // it as a 400 RefundNotCompletedException.
+            log.error("Return service unavailable while validating refund completion for return request: {}", returnRequestId, e);
+            throw new ReturnServiceUnavailableException(returnRequestId, e);
+        }
+
+        if (returnRequest == null) {
+            throw new RefundNotCompletedException(returnRequestId);
+        }
+
+        String stage = (String) returnRequest.get("stage");
+        String refundStatus = (String) returnRequest.get("refundStatus");
+
+        // Allow feedback only when stage is REFUNDED and refundStatus is PAID
+        if (!"REFUNDED".equals(stage) || !"PAID".equals(refundStatus)) {
             throw new RefundNotCompletedException(returnRequestId);
         }
     }

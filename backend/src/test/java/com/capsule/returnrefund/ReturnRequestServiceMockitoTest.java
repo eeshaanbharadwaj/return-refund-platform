@@ -1,5 +1,6 @@
 package com.capsule.returnrefund;
 
+import com.capsule.returnrefund.client.NotificationServiceClient;
 import com.capsule.returnrefund.dto.CreateReturnRequest;
 import com.capsule.returnrefund.exception.ReturnNotFoundException;
 import com.capsule.returnrefund.model.RefundStatus;
@@ -17,10 +18,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.LocalDate;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -74,7 +79,6 @@ class ReturnRequestServiceMockitoTest {
 
 
 
-    //Unit Testing
     @Test
     void getReturnRequestById_shouldThrowWhenNotFound() {
         // Simulate a missing database row by returning Optional.empty().
@@ -82,5 +86,40 @@ class ReturnRequestServiceMockitoTest {
 
         // The service should translate a missing row into a domain-specific not found exception.
         assertThrows(ReturnNotFoundException.class, () -> service.getReturnRequestById("missing-id"));
+    }
+
+    @Test
+    void createReturnRequest_shouldNotPropagateWhenNotificationDispatchFails() {
+        // Regression test for the dispatchNotification() empty-catch fix:
+        // a failure raised while notifying the customer (e.g. the
+        // notification-service client throwing synchronously) must never
+        // fail the primary create-return-request operation. The return
+        // request should still be created and returned successfully.
+        NotificationServiceClient notificationServiceClient = org.mockito.Mockito.mock(NotificationServiceClient.class);
+        doThrow(new RuntimeException("boom"))
+                .when(notificationServiceClient)
+                .sendNotification(anyString(), anyString(), anyString(), anyString(), anyMap());
+
+        ReturnRequestService serviceWithNotifications = new ReturnRequestService(
+                repository, auditTrailService, Optional.of(notificationServiceClient));
+
+        CreateReturnRequest request = new CreateReturnRequest();
+        request.setOrderId("ORD-9002");
+        request.setItemId("ITEM-9002");
+        request.setItemName("Bluetooth Speaker");
+        request.setReason("defective");
+        request.setAmount(79.99);
+
+        when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> {
+            ReturnRequest saved = invocation.getArgument(0);
+            saved.setId("RT-002");
+            return saved;
+        });
+
+        ReturnRequest created = assertDoesNotThrow(
+                () -> serviceWithNotifications.createReturnRequest(request));
+
+        assertNotNull(created);
+        assertEquals("RT-002", created.getId());
     }
 }

@@ -52,6 +52,14 @@ public class ReturnRequest {
     /** Refund amount in USD. */
     private Double amount;
 
+    /**
+     * DEF-002 fix: the idempotency key from the most recently *successfully
+     * processed* refund callback. Used by the service layer to short-circuit
+     * duplicate payment-gateway callbacks (retries/duplicate webhooks) so the
+     * same financial event is never re-applied twice.
+     */
+    private String lastRefundCallbackIdempotencyKey;
+
     /** MongoDB documents can be created without an explicit constructor. */
     public ReturnRequest() {
     }
@@ -152,5 +160,13 @@ public class ReturnRequest {
 
     public void setAmount(Double amount) {
         this.amount = amount;
+    }
+
+    public String getLastRefundCallbackIdempotencyKey() {
+        return lastRefundCallbackIdempotencyKey;
+    }
+
+    public void setLastRefundCallbackIdempotencyKey(String lastRefundCallbackIdempotencyKey) {
+        this.lastRefundCallbackIdempotencyKey = lastRefundCallbackIdempotencyKey;
     }
 }

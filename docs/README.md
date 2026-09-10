@@ -145,12 +145,33 @@ This means the application stores both current return state and lifecycle events
 
 ---
 
-## Related Documents
+## Documentation Index
 
-- [backend/README.md](../backend/README.md)
-- [BRD.md](BRD.md)
-- [FRD.md](FRD.md)
-- [user-stories.md](user-stories.md)
+- Requirements
+  - [Business Requirements Document (BRD)](requirements/BRD.md)
+  - [Functional Requirements Document (FRD)](requirements/FRD.md)
+  - [User Stories](requirements/user-stories.md)
+- Architecture
+  - [Architecture Overview](architecture/ARCHITECTURE.md)
+  - [Microservices Architecture](architecture/microservices.md)
+- Roadmap
+  - [Implementation Roadmap](roadmap/IMPLEMENTATION_ROADMAP.md)
+- Standards
+  - [Code Formatting](standards/CodeFormatting.md)
+  - [Code Comments](standards/CodeComments.md)
+  - [Naming Conventions](standards/NamingConventions.md)
+  - [Project Code Quality Plan](standards/ProjectCodeQualityPlan.md)
+  - [Exception Handling](standards/ExceptionHandling.md)
+- Testing
+  - [Testing Guide](testing/Testing.md)
+  - [Postman Collection: Return & Refund Microservices](testing/Return_Refund_Microservices.postman_collection.json)
+- Integrations
+  - [Feedback Service Integration](integrations/FEEDBACK_SERVICE_INTEGRATION.md)
+- DevOps
+  - [Docker and Kubernetes Roadmap](devops/docker-k8s-roadmap.md)
+- Reports
+  - [Project Assessment Report](reports/PROJECT_ASSESSMENT_REPORT.md)
+  - [Internship Code Quality Report](reports/InternshipCodeQualityReport.md)
 
 ## Express Folder Structure
 

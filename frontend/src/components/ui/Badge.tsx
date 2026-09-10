@@ -15,11 +15,21 @@ export type BadgeTone =
   | 'success'
   | 'warning'
 
+/** Compact size variants. 'sm' is used in dense table cells. */
+export type BadgeSize = 'sm' | 'md'
+
 interface BadgeProps {
   children: ReactNode
   tone?: BadgeTone
   /** Show a small leading status dot. */
   dot?: boolean
+  /** Defaults to 'md'. 'sm' reduces padding/text size for dense layouts. */
+  size?: BadgeSize
+}
+
+const SIZE_CLASSES: Record<BadgeSize, string> = {
+  sm: 'px-2 py-0.5 text-[11px]',
+  md: 'px-2.5 py-0.5 text-xs',
 }
 
 const TONE_CLASSES: Record<BadgeTone, string> = {
@@ -57,10 +67,10 @@ const DOT_CLASSES: Record<BadgeTone, string> = {
  * Pending / Approved / Paid / Failed etc. read as calm, professional
  * states rather than loud fills.
  */
-export function Badge({ children, tone = 'neutral', dot = false }: BadgeProps) {
+export function Badge({ children, tone = 'neutral', dot = false, size = 'md' }: BadgeProps) {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${TONE_CLASSES[tone]}`}
+      className={`inline-flex items-center gap-1.5 rounded-full border font-medium ${SIZE_CLASSES[size]} ${TONE_CLASSES[tone]}`}
     >
       {dot ? (
         <span

@@ -130,6 +130,32 @@ class CustomerFeedbackServiceTest {
     }
 
     @Test
+    void createFeedback_ReturnServiceUnavailable_ThrowsDistinctException() {
+        // DEF-005 fix verification: a network/upstream failure while calling
+        // the backend return-service must now surface as
+        // ReturnServiceUnavailableException (mapped to 503), NOT be masked as
+        // RefundNotCompletedException (400), so callers can tell the two
+        // failure modes apart.
+        // Arrange
+        CreateFeedbackRequest request = new CreateFeedbackRequest();
+        request.setReturnRequestId("return123");
+        request.setOrderId("ORD-1001");
+        request.setItemName("Test Product");
+        request.setRating(5);
+
+        when(repository.existsByReturnRequestId("return123")).thenReturn(false);
+        when(returnServiceClient.getReturnRequest("return123"))
+                .thenThrow(new RuntimeException("Connection refused"));
+
+        // Act & Assert
+        assertThrows(com.capsule.feedback.exception.ReturnServiceUnavailableException.class,
+                () -> feedbackService.createFeedback(request));
+        verify(repository).existsByReturnRequestId("return123");
+        verify(returnServiceClient).getReturnRequest("return123");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
     void getFeedbackById_Success() {
         // Arrange
         CustomerFeedback feedback = new CustomerFeedback();

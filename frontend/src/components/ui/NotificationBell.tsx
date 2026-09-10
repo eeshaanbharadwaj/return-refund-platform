@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { formatDate } from '../../lib/format'
-import type { LifecycleNotification } from '../features/customer/services/notificationService'
+import type { LifecycleNotification } from '../../features/customer/services/notificationService'
 
 interface NotificationBellProps {
   notifications: LifecycleNotification[]

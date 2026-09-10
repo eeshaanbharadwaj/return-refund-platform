@@ -2,18 +2,14 @@ import { Card, CardHeader } from '../../../components/ui/Card'
 import { EmptyState } from '../../../components/common/StateViews'
 import { feedbackService } from '../services/feedbackService'
 import type { OperationsDashboardData } from '../types/feedback'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 export function FeedbackDashboard() {
   const [dashboardData, setDashboardData] = useState<OperationsDashboardData | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    loadDashboardData()
-  }, [])
-
-  const loadDashboardData = async () => {
+  const loadDashboardData = useCallback(async () => {
     setIsLoading(true)
     setError(null)
     try {
@@ -24,7 +20,14 @@ export function FeedbackDashboard() {
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [])
+
+  // Deferred via queueMicrotask so the resulting setState calls happen in a
+  // callback rather than synchronously during the effect body (avoids the
+  // cascading-render lint/perf warning while preserving "load on mount").
+  useEffect(() => {
+    queueMicrotask(() => loadDashboardData())
+  }, [loadDashboardData])
 
   if (isLoading) {
     return (

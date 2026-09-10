@@ -31,6 +31,22 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(body);
     }
 
+    /**
+     * DEF-004 fix: previously DuplicateReturnException had no handler and
+     * would have surfaced as an unhandled 500. Now maps to 409 Conflict,
+     * consistent with how feedback-service handles its own duplicate-resource
+     * exception.
+     */
+    @ExceptionHandler(DuplicateReturnException.class)
+    public ResponseEntity<Map<String, Object>> handleDuplicateReturn(DuplicateReturnException ex) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("timestamp", LocalDateTime.now());
+        body.put("status", HttpStatus.CONFLICT.value());
+        body.put("error", "Conflict");
+        body.put("message", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(body);
+    }
+
     /** Turns validation failures (@Valid) into a 400 Bad Request response. */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex) {

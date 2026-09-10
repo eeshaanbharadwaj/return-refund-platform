@@ -1,173 +1,177 @@
 # CAP-19 Return & Refund Platform
 
-A centralized e-commerce after-sales management platform that streamlines the end-to-end return lifecycle—from initial customer request and warehouse inspection to refund decisioning, disposition, and audit logging.
+A centralized e-commerce after-sales platform for the return lifecycle: customer request, warehouse inspection, refund decision, inventory disposition, notifications, and audit logging.
 
 ---
 
-## 📌 Business Context & Problem Statement
+## Problem
 
-Managing e-commerce product returns is complex and error-prone when handled across disconnected tools. Common operational challenges include:
-- **Duplicate & Conflicting Actions**: Risk of duplicate refund disbursements and conflicting item status updates.
-- **Lack of Process Visibility**: Disconnect between warehouse receipt, condition inspection, and refund authorization.
-- **Audit & Compliance Gaps**: Absence of an immutable history for financial and disposition decisions.
-
-The **Return & Refund Platform** addresses these challenges by offering a unified system with role-based workflows for Customers, Warehouse Inspectors, Refund Analysts, and Operations Managers, backed by automated validations and audit trails.
+Disconnected after-sales tools create duplicate refunds, conflicting item statuses, and weak audit history. This platform provides one role-based workspace for customers, warehouse inspectors, refund analysts, and inventory operators.
 
 ---
 
-## ✨ Key Features
+## Features
 
-- **Customer Self-Service**: Initiate return requests, select return reasons, and track status in real time.
-- **Warehouse Inspection Queue**: Record item condition assessments (unopened, defective, damaged) and verify returned physical goods.
-- **Refund Analyst Decisioning**: Review inspected returns, approve or reject refunds, and prevent duplicate payouts with idempotent checks.
-- **Inventory Disposition**: Route inspected items to resale, refurbishment, or disposal.
-- **Operations Dashboard & Analytics**: Monitor return backlogs, approval rates, average processing times, and system metrics.
-- **Traceable Audit Log**: Maintain an append-only audit trail of state changes, inspection outcomes, and financial approvals.
-- **Customer Feedback System**: Allow customers to submit 1-5 star ratings and comments after refund completion, displayed on Operations Dashboard with analytics.
+- **Customer self-service** — submit a return, track lifecycle status, view in-app notifications, and rate a completed refund (1–5 stars plus optional comment). Order history in the UI is demo data; returns persist in MongoDB.
+- **Warehouse inspection** — queue of received items; record condition (`GOOD`, `DAMAGED`, `MISSING_PARTS`) and disposition (`RESALE`, `REFURBISH`, `DISPOSE`).
+- **Refund decisioning** — approve or reject inspected returns; simulated payment-gateway callback with idempotency to avoid duplicate payouts.
+- **Operations analytics** — KPIs, ageing, refund-status mix, recovery by disposition, alerts, and feedback aggregates. Analytics are computed by the core API (no standalone analytics service).
+- **Notifications** — lifecycle events recorded by the notification service. Delivery is simulated (email / SMS / in-app / push are not sent to real providers).
+- **Audit trail** — append-only events in the core API and a centralized audit microservice.
+
+**Lifecycle:** `REQUESTED` → `RECEIVED` → `INSPECTED` → `REFUND_APPROVED` → `REFUNDED`
 
 ---
 
-## 🏗️ Architecture & Tech Stack
-
-### High-Level Architecture
+## Architecture
 
 ```text
-┌─────────────────────────────────────────────────────────┐
-│                   React Frontend UI                     │
-│    (Customer / Inspector / Analyst / Operations Views)   │
-└────────────────────────────┬────────────────────────────┘
-                             │ HTTP / REST
-                             ▼
-┌─────────────────────────────────────────────────────────┐
-│                 Spring Boot REST API                    │
-│   (Validation, Business Logic, Audit Trail, Metrics)    │
-└──────────────┬───────────────────────────┬──────────────┘
-               │                           │
-               ▼                           ▼
-┌────────────────────────────┐ ┌──────────────────────────┐
-│ MongoDB Community Edition  │ │ Express API (Optional)   │
-│ (Persistent Data & Audits) │ │ (Middleware/Proxy Demo)  │
-└────────────────────────────┘ └──────────────────────────┘
+                    React SPA (Vite / Nginx)
+         Customer · Inspector · Analyst · Operations
+                              │
+                    HTTP / REST (proxied)
+                              │
+              ┌───────────────┴────────────────┐
+              ▼                                ▼
+     Spring Boot API :8080           Feedback :8084
+     (returns, inspection,           (post-refund ratings)
+      decisions, local analytics)
+              │
+     ┌────────┼────────┐
+     ▼        ▼        ▼
+ Notify    Audit     MongoDB 7
+ :8081     :8082     :27017
 ```
 
-### Technology Stack
+| Component | Stack | Port | Data |
+|---|---|---|---|
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS, Recharts, React Router | 5173 (dev), 80 / 3000 (Docker) | — |
+| Backend | Java 17, Spring Boot 3.3, Spring Data MongoDB, Actuator, SpringDoc | 8080 | `return_refund_db` |
+| Notification service | Spring Boot 3.3 | 8081 | `notification_db` |
+| Audit service | Spring Boot 3.3 | 8082 | `audit_db` |
+| Feedback service | Spring Boot 3.3 | 8084 | `capsule_feedback` |
+| Database | MongoDB 7 | 27017 | collections below |
 
-| Layer | Technologies |
-|---|---|
-| **Frontend** | React 19, TypeScript, Vite, TailwindCSS, Recharts, React Router |
-| **Primary Backend** | Java 17, Spring Boot 3.3, Spring Data MongoDB, SpringDoc OpenAPI (Swagger), Actuator |
-| **Database** | MongoDB Community Edition |
-| **Optional Middleware** | Node.js, Express |
-| **Containerization** | Docker, Docker Compose |
+CI runs on GitHub Actions (Java unit/integration tests, frontend lint/test/build). Kubernetes manifests live under `k8s/` (Kind cluster, Deployments, NodePort Services, ConfigMap, Secret, metrics-server, backend HPA).
 
 ---
 
-## 📁 Repository Structure
+## Repository layout
 
 ```text
 .
-├── backend/          # Java Spring Boot REST API & MongoDB persistence layer
-├── frontend/         # React + TypeScript SPA with role-based dashboards
-├── audit-service/    # Centralized Audit Microservice
-├── notification-service/ # Notification Microservice
-├── feedback-service/ # Customer Feedback Microservice
-├── express-api/      # Optional Node.js Express service (mock/proxy/middleware)
-├── docs/             # Requirements documents (BRD, FRD, User Stories, Architecture)
-├── docker-compose.yml# Container orchestration configuration
-└── README.md         # Main project documentation
+├── frontend/               # React SPA
+├── backend/                # Core return & refund API
+├── notification-service/
+├── audit-service/
+├── feedback-service/
+├── k8s/                    # Kind + Kubernetes manifests
+├── docs/                   # Requirements, architecture, testing
+├── docker-compose.yml
+└── .github/workflows/ci.yml
 ```
 
 ---
 
-## ⚙️ Prerequisites
+## Prerequisites
 
-Ensure the following tools are installed locally:
-- **Node.js**: v18.0 or higher (`npm` v9+)
-- **Java Development Kit (JDK)**: Java 17+
-- **Apache Maven**: v3.8+
-- **MongoDB**: MongoDB Community Edition (v6.0+ or v7.0+) running on port `27017`
-- *(Optional)* **Docker & Docker Compose**
+- Docker and Docker Compose (recommended), **or**
+- Node.js 20+, JDK 17+, Maven 3.8+, MongoDB 7 on port `27017`
 
 ---
 
-## 🚀 Getting Started (Local Setup)
+## Getting started
 
-### 1. Start MongoDB
-Ensure MongoDB is running locally on the default port (`27017`):
+### Docker Compose (recommended)
+
 ```bash
-# Verify MongoDB connectivity
-mongosh --eval "db.runCommand({ ping: 1 })"
+docker compose up --build
 ```
 
-### 2. Start the Backend API (Spring Boot)
-```bash
-cd backend
-mvn clean spring-boot:run
-```
-- **Base URL**: `http://localhost:8080`
-- **Swagger / OpenAPI Documentation**: `http://localhost:8080/swagger-ui.html`
-- **Health Endpoint**: `http://localhost:8080/actuator/health`
+| Service | URL |
+|---|---|
+| UI | http://localhost:3000 |
+| Backend API | http://localhost:8080 |
+| Swagger (backend) | http://localhost:8080/swagger-ui.html |
+| Health | http://localhost:8080/actuator/health |
+| Notification | http://localhost:8081 |
+| Audit | http://localhost:8082 |
+| Feedback | http://localhost:8084 |
 
-### 3. Start the Frontend Application
-In a new terminal:
-```bash
-cd frontend
-npm install
-npm run dev
-```
-- **Application URL**: `http://localhost:5173`
+Sign in by choosing a role. There is no real authentication.
 
-### 4. (Optional) Start the Express Service
-If working with the lightweight Express middleware/demo mode:
-```bash
-cd express-api
-npm install
-npm start
-```
-- **Express Base URL**: `http://localhost:3000`
+### Local (without Docker)
 
-### 5. Start the Feedback Service
+1. Start MongoDB on `27017`.
+2. In separate terminals:
+
 ```bash
-cd feedback-service
-mvn clean spring-boot:run
+cd notification-service && mvn spring-boot:run
+cd audit-service && mvn spring-boot:run
+cd backend && mvn spring-boot:run
+cd feedback-service && mvn spring-boot:run
+cd frontend && npm install && npm run dev
 ```
-- **Feedback Service Base URL**: `http://localhost:8084`
-- **Swagger / OpenAPI Documentation**: `http://localhost:8084/swagger-ui.html`
-- **Health Endpoint**: `http://localhost:8084/actuator/health`
+
+UI: http://localhost:5173 (Vite proxies `/api/*` to the services).
 
 ---
 
-## 🔌 API & Database Overview
+## API summary
 
-### High-Level API Summary
+Base URL: `http://localhost:8080`
 
-| Endpoint | Method | Purpose |
+| Method | Path | Purpose |
 |---|---|---|
-| `/api/returns` | `POST` | Create a new return request |
-| `/api/returns` | `GET` | Retrieve return requests (with optional status filters) |
-| `/api/returns/{id}` | `GET` | Fetch details of a specific return request |
-| `/api/returns/{id}/status` | `PUT` | Update the lifecycle stage of a return |
-| `/api/returns/{id}/inspection` | `PUT` | Submit warehouse inspection results and item condition |
-| `/api/returns/{id}/decision` | `PUT` | Record refund approval or rejection decision |
-| `/api/returns/inspection-queue` | `GET` | Fetch items awaiting warehouse physical inspection |
-| `/api/returns/analyst/dashboard`| `GET` | Fetch metrics and pending cases for refund analysts |
-| `/api/returns/operations/analytics` | `GET` | Fetch operational KPIs and stage breakdowns |
+| `POST` | `/api/returns` | Create a return request |
+| `GET` | `/api/returns` | List return requests |
+| `GET` | `/api/returns/{id}` | Get one return |
+| `GET` | `/api/returns/{id}/events` | Core audit timeline |
+| `PUT` | `/api/returns/{id}/status` | Update lifecycle stage |
+| `GET` | `/api/returns/inspection-queue` | Inspector queue |
+| `PUT` | `/api/returns/{id}/inspection` | Record condition and disposition |
+| `GET` | `/api/returns/analyst/dashboard` | Pending refunds and reconciliation |
+| `PUT` | `/api/returns/{id}/decision` | Approve or reject refund |
+| `POST` | `/api/returns/{id}/refund-callback` | Simulated payment-gateway callback |
+| `GET` | `/api/returns/operations/analytics` | Operations KPIs and charts |
+| `DELETE` | `/api/returns/{id}` | Delete a return |
 
-### Database Collections
+Supporting services:
 
-- **`return_requests`**: Stores core return entities, including item details, stage, customer info, inspection findings, and disposition status.
-- **`return_audit_events`**: Stores chronological, immutable event logs for every state transition, user action, and approval decision.
+| Service | Base path |
+|---|---|
+| Notifications | `http://localhost:8081/api/notifications` |
+| Audit logs | `http://localhost:8082/api/audit-logs` |
+| Feedback | `http://localhost:8084/api/feedback` |
+
+Postman collection: `docs/testing/Return_Refund_Microservices.postman_collection.json`
+
+---
+
+## Data stores
+
+| Database | Collections |
+|---|---|
+| `return_refund_db` | `return_requests`, `return_audit_events` |
+| `audit_db` | `business_audit_logs` |
+| `notification_db` | `notifications` |
+| `capsule_feedback` | `customer_feedback` |
 
 ---
 
-## 📋 Assumptions & Limitations
+## Assumptions and limitations
 
-### Assumptions
-- Designed for an internal enterprise operations context where authenticated internal personas (Inspector, Analyst, Ops) manage lifecycle transitions.
-- External payment gateway responses and logistics provider handoffs are simulated via mock services for consistent review and testing.
-
-### Limitations
-- **External Integrations**: Live payment provider settlement (e.g., Stripe, PayPal) and real-time shipping carrier tracking (e.g., FedEx, UPS) are not integrated in the current release.
-- **Authentication**: Uses role-based navigation and lightweight session profiles rather than enterprise SSO/OAuth2 federation.
+- Role selection is client-side demo login (no SSO, OAuth, JWT, or Spring Security).
+- Payment settlement and carrier tracking are simulated; there is no Stripe, PayPal, or shipping-provider integration.
+- Notifications are stored and marked sent; they are not delivered to real channels.
+- There is no Express middleware and no standalone analytics microservice.
 
 ---
+
+## Documentation
+
+- [Documentation index](docs/README.md)
+- [Microservices](docs/architecture/microservices.md)
+- [Docker and Kubernetes](docs/devops/docker-k8s-roadmap.md)
+- [Testing](docs/testing/Testing.md)
+- [Feedback integration](docs/integrations/FEEDBACK_SERVICE_INTEGRATION.md)

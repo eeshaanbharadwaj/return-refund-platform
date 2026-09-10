@@ -1,536 +1,147 @@
-# Return & Refund Platform - Architecture Overview
+# Return & Refund Platform — Architecture Overview
 
-## 🏗️ System Architecture Diagram
+> Reflects the current implemented state of the project (backend, 3 microservices, frontend, CI/CD, and Kubernetes deployment). For CI/CD operational detail see `docs/devops/Jenkins_Operations_Runbook.md`. For the Jenkins rollout history see `docs/Jenkins_Implementation_Plan.md`.
+
+## System Architecture
 
 ```mermaid
 graph TB
-    subgraph "Client Layer"
-        UI[("🖥️ React Frontend<br/>Port 5173")]
-        
-        subgraph "Client Roles"
-            Customer["👤 Customer"]
-            Inspector["🔍 Inspector"]
-            Analyst["📊 Analyst"]
-            Operations["⚙️ Operations"]
-        end
-        
-        UI --> Customer
-        UI --> Inspector
-        UI --> Analyst
-        UI --> Operations
+    subgraph "Client"
+        UI["React + Vite Frontend<br/>Nginx :80 (dev: Vite :5173)"]
     end
-    
-    subgraph "API Gateway & Main Backend"
-        LB["⚡ Load Balancer<br/>nginx/Spring Cloud Gateway"]
-        
-        Backend["🔌 Spring Boot Backend<br/>Port 8080<br/>REST API + Business Logic"]
+
+    subgraph "Reverse Proxy (Nginx, in frontend container)"
+        Proxy["/api/returns, /api/analytics -> backend<br/>/api/notifications -> notification-service<br/>/api/audit-logs -> audit-service<br/>/api/feedback -> feedback-service"]
     end
-    
-    subgraph "Microservices"
-        NotifService["📧 Notification Service<br/>Port 8081<br/>Event Handler"]
-        AuditService["📝 Audit Service<br/>Port 8082<br/>Immutable Logs"]
-        FeedbackService["⭐ Feedback Service<br/>Port 8084<br/>Customer Ratings"]
-    end
-    
-    subgraph "Data Layer"
-        MainDB["🗄️ MongoDB - Main DB<br/>Port 27017<br/>return_refund_db"]
-        NotifDB["🗄️ MongoDB - Notifications<br/>Port 27017<br/>notification_db"]
-        AuditDB["🗄️ MongoDB - Audit<br/>Port 27017<br/>audit_db"]
-        FeedbackDB["🗄️ MongoDB - Feedback<br/>Port 27017<br/>capsule_feedback"]
-    end
-    
-    subgraph "External Services"
-        Email["📬 Email Service"]
-        SMS["📱 SMS Service"]
-        Analytics["📈 Analytics Engine"]
-    end
-    
-    %% Client to API Layer
-    Customer -->|HTTP REST| UI
-    Inspector -->|HTTP REST| UI
-    Analyst -->|HTTP REST| UI
-    Operations -->|HTTP REST| UI
-    
-    UI -->|REST API Calls| LB
-    LB -->|Request Routing| Backend
-    
-    %% Backend to Microservices
-    Backend -->|Event Publish| NotifService
-    Backend -->|Event Publish| AuditService
-    Backend -->|API Call| FeedbackService
-    
-    %% Microservices Communication
-    NotifService -->|Status Updates| Backend
-    AuditService -->|Audit Query| Backend
-    FeedbackService -->|Feedback Query| Backend
-    
-    %% Data Persistence
-    Backend -->|Read/Write| MainDB
-    NotifService -->|Read/Write| NotifDB
-    AuditService -->|Write/Read| AuditDB
-    FeedbackService -->|Read/Write| FeedbackDB
-    
-    %% External Services
-    NotifService -->|Send Email| Email
-    NotifService -->|Send SMS| SMS
-    Backend -->|Submit Metrics| Analytics
-    
-    %% Styling
-    classDef client fill:#e1f5ff,stroke:#01579b,stroke-width:2px,color:#000
-    classDef service fill:#f3e5f5,stroke:#4a148c,stroke-width:2px,color:#000
+
+    Backend["Spring Boot Backend :8080<br/>Return/Refund REST API"]
+    NotifService["Notification Service :8081"]
+    AuditService["Audit Service :8082"]
+    FeedbackService["Feedback Service :8084"]
+    Mongo[("MongoDB 7.0 :27017<br/>4 logical DBs, 1 instance")]
+
+    UI --> Proxy
+    Proxy --> Backend
+    Proxy --> NotifService
+    Proxy --> AuditService
+    Proxy --> FeedbackService
+
+    Backend -->|REST, best-effort, failures logged not thrown| NotifService
+    Backend -->|REST, best-effort, failures logged not thrown| AuditService
+    FeedbackService -->|REST, validates refund status| Backend
+
+    Backend --> Mongo
+    NotifService --> Mongo
+    AuditService --> Mongo
+    FeedbackService --> Mongo
+
+    classDef svc fill:#f3e5f5,stroke:#4a148c,stroke-width:2px,color:#000
     classDef data fill:#e8f5e9,stroke:#1b5e20,stroke-width:2px,color:#000
-    classDef gateway fill:#fff3e0,stroke:#e65100,stroke-width:2px,color:#000
-    classDef external fill:#fce4ec,stroke:#880e4f,stroke-width:2px,color:#000
-    
-    class UI,Customer,Inspector,Analyst,Operations client
-    class NotifService,AuditService,FeedbackService,Backend service
-    class MainDB,NotifDB,AuditDB,FeedbackDB data
-    class LB gateway
-    class Email,SMS,Analytics external
+    class Backend,NotifService,AuditService,FeedbackService svc
+    class Mongo data
 ```
+
+All inter-service calls use plain synchronous REST (`RestTemplate`/`WebClient`), not an event bus or message queue. `backend` calls `notification-service` and `audit-service` fire-and-forget style: failures are caught and logged, not propagated as request errors (see `NotificationServiceClient`/`AuditServiceClient`). `feedback-service` calls `backend` synchronously to verify a return's refund status before accepting feedback.
 
 ---
 
-## 📋 API Flow & Request Lifecycle
+## Services
 
-### Return Request Creation Flow
-```mermaid
-sequenceDiagram
-    participant Customer as Customer (UI)
-    participant Backend as Backend API<br/>8080
-    participant AuditSvc as Audit Service<br/>8082
-    participant NotifSvc as Notification Service<br/>8081
-    participant MainDB as MongoDB<br/>Main DB
-    participant AuditDB as MongoDB<br/>Audit DB
-    
-    Customer->>Backend: POST /returns<br/>(Create Return Request)
-    activate Backend
-    
-    Backend->>MainDB: Insert new return record
-    MainDB-->>Backend: Success (ID)
-    
-    Backend->>AuditSvc: POST /audit-logs<br/>(Log state change)
-    activate AuditSvc
-    AuditSvc->>AuditDB: Insert audit record
-    AuditDB-->>AuditSvc: Success
-    AuditSvc-->>Backend: Success
-    deactivate AuditSvc
-    
-    Backend->>NotifSvc: POST /notify<br/>(Send confirmation)
-    activate NotifSvc
-    NotifSvc-->>Backend: Queued
-    deactivate NotifSvc
-    
-    Backend-->>Customer: 201 Created<br/>{return_id}
-    deactivate Backend
-    
-    NotifSvc->>Customer: Email: "Return request received"
-```
+| Service | Port | Responsibility | Database |
+|---|---:|---|---|
+| `backend` | 8080 | Return/refund lifecycle: create, inspect, decide, disposition, refund callback; also serves an operations analytics endpoint | `return_refund_db` |
+| `notification-service` | 8081 | Triggered notifications (email/SMS-style records) with templated messages | `notification_db` |
+| `audit-service` | 8082 | Append-style audit log entries and summaries | `audit_db` |
+| `feedback-service` | 8084 | Customer feedback tied to a completed refund; calls back into `backend` to validate refund status | `capsule_feedback` |
+| `frontend` | 80 (Nginx) / 5173 (Vite dev) | React 19 + TypeScript SPA; role-based views (Customer, Inspector, Analyst, Operations) | — |
+| `mongodb` | 27017 | Single MongoDB 7.0 instance, one logical database per service | — |
 
-### Refund Approval Flow
-```mermaid
-sequenceDiagram
-    participant Analyst as Analyst (UI)
-    participant Backend as Backend API<br/>8080
-    participant FeedbackSvc as Feedback Service<br/>8084
-    participant AuditSvc as Audit Service<br/>8082
-    participant MainDB as MongoDB<br/>Main DB
-    
-    Analyst->>Backend: PUT /returns/{id}/approve<br/>(Approve Refund)
-    activate Backend
-    
-    Backend->>MainDB: Update status to APPROVED<br/>(Idempotent check)
-    MainDB-->>Backend: Success
-    
-    Backend->>AuditSvc: POST /audit-logs<br/>(Log approval)
-    AuditSvc-->>Backend: Success
-    
-    Backend->>FeedbackSvc: GET /feedback/{return_id}<br/>(Check for feedback)
-    FeedbackSvc-->>Backend: Rating & comments (if available)
-    
-    Backend-->>Analyst: 200 OK<br/>{approval_details}
-    deactivate Backend
-```
+All four Java services are independent Spring Boot 3.3.4 / Java 17 Maven projects (Spring Web, Spring Data MongoDB, Validation, Actuator, springdoc-openapi). Each exposes `/actuator/health/liveness` and `/actuator/health/readiness`.
 
 ---
 
-## 🔄 CRUD Responsibilities by Service
+## Real API Surface (as implemented)
 
-### 1. **Main Backend Service (Port 8080)**
-Main orchestrator handling return lifecycle and business logic.
+### Backend (`/api/returns`, `ReturnRequestController`)
+- `POST /api/returns` — create a return request
+- `GET /api/returns` / `GET /api/returns/{id}` — list / fetch
+- `PUT /api/returns/{id}/status` — advance stage
+- `POST /api/returns/{id}/inspection` — record inspection
+- `POST /api/returns/{id}/decision` — refund approve/reject decision
+- `POST /api/returns/{id}/refund-callback` — idempotent refund callback
+- `GET /api/returns/{id}/audit-trail` — audit events for a return
+- `GET /api/analytics/dashboard` — operations analytics (falls back to local computation if the optional analytics port is unavailable)
 
-| Resource | Create | Read | Update | Delete |
-|----------|--------|------|--------|--------|
-| **Return Requests** | ✅ POST /returns | ✅ GET /returns/{id} | ✅ PUT /returns/{id} | ❌ No delete (audit) |
-| **Inspection Records** | ✅ POST /returns/{id}/inspect | ✅ GET /returns/{id}/inspection | ✅ PUT /returns/{id}/inspect | ❌ No delete |
-| **Refund Decisions** | ✅ POST /returns/{id}/approve\|reject | ✅ GET /returns/{id}/decision | ✅ PUT /returns/{id}/decision | ❌ No delete |
-| **Disposition Orders** | ✅ POST /returns/{id}/disposition | ✅ GET /returns/{id}/disposition | ✅ PUT /returns/{id}/disposition | ❌ No delete |
-| **Analytics Data** | ✅ Generate metrics | ✅ GET /analytics | ❌ Calculated only | ❌ No delete |
+### Notification Service (`/api/notifications`)
+- `POST /api/notifications/trigger` — send a templated notification
+- `GET /api/notifications` / `GET /api/notifications/{id}`
 
-**Database:** MongoDB collection `returns` in `return_refund_db`
-**Responsibilities:** 
-- Business logic validation
-- Idempotent operation checks (prevent duplicate refunds)
-- Return status orchestration
-- API gateway for all frontend requests
+### Audit Service (`/api/audit-logs`)
+- `POST /api/audit-logs` — create an audit entry
+- `GET /api/audit-logs` — query, with summary aggregation support
 
----
+### Feedback Service (`/api/feedback`)
+- `POST /api/feedback` — submit feedback (rejects if the linked return's refund isn't completed)
+- `GET /api/feedback` / `GET /api/feedback/{id}`
+- `GET /api/feedback/dashboard` — operations feedback dashboard
 
-### 2. **Notification Service (Port 8081)**
-Handles all asynchronous notifications and event processing.
-
-| Resource | Create | Read | Update | Delete |
-|----------|--------|------|--------|--------|
-| **Notifications** | ✅ POST /notifications (internal) | ✅ GET /notifications/{id} | ✅ PUT /notifications/{id}/status | ✅ DELETE /notifications/{id} |
-| **Notification Preferences** | ✅ POST /preferences | ✅ GET /preferences/{userId} | ✅ PUT /preferences/{userId} | ✅ DELETE /preferences/{userId} |
-| **Message Templates** | ✅ POST /templates | ✅ GET /templates | ✅ PUT /templates/{id} | ✅ DELETE /templates/{id} |
-| **Send History** | ✅ Auto-logged | ✅ GET /history | ❌ Read-only | ❌ No delete (audit) |
-
-**Database:** MongoDB collection `notifications` in `notification_db`
-**Responsibilities:**
-- Listen for return status change events
-- Send email/SMS notifications
-- Maintain delivery status
-- Retry failed notifications
-- Customer preference management
+All services publish OpenAPI/Swagger UI via `springdoc-openapi-starter-webmvc-ui`.
 
 ---
 
-### 3. **Audit Service (Port 8082)**
-Maintains immutable append-only audit trail for compliance.
+## Deployment Topologies
 
-| Resource | Create | Read | Update | Delete |
-|----------|--------|------|--------|--------|
-| **Audit Logs** | ✅ POST /audit-logs (append-only) | ✅ GET /audit-logs | ✅ GET /audit-logs/{id} | ❌ Immutable |
-| **Audit Queries** | ✅ POST /queries | ✅ GET /queries | ❌ Read-only | ❌ No delete |
-| **Compliance Reports** | ✅ Auto-generated | ✅ GET /reports | ❌ Calculated | ❌ No delete |
+### 1. Docker Compose (`docker-compose.yml`) — local all-in-one
+Six containers on one bridge network (`capsule-net`): `mongodb`, `notification-service`, `audit-service`, `feedback-service`, `backend`, `frontend`. Frontend Nginx reverse-proxies `/api/*` to the other containers by Compose service name. Images tagged `:latest`; not used for CI-driven promotion.
 
-**Database:** MongoDB collection `audit_logs` in `audit_db` (capped collection for performance)
-**Responsibilities:**
-- Log ALL state changes (Create, Update, Delete operations)
-- Record WHO made the change
-- Record WHEN the change occurred
-- Record WHAT changed (delta)
-- Provide compliance audit trail
-- Support regulatory requirements (SOX, PCI-DSS)
+### 2. Kubernetes on Kind (`k8s/`) — CI/CD-deployed target
+- Cluster: `capsule-cluster` (single control-plane node), namespace `capsule`.
+- NodePorts (mapped by `k8s/kind-config.yaml`): frontend `30080`, backend `30081`, notification `30082`, audit `30083`, feedback `30084`.
+- `backend` and `frontend`: 2 replicas each; `audit-service`, `notification-service`, `feedback-service`: 1 replica each; `mongodb`: 1 replica.
+- `backend` has an HPA (`backend-hpa.yaml`): min 2 / max 5 replicas, target 50% CPU.
+- All 5 application Deployments currently pull immutable, commit-SHA-tagged images from a self-hosted **Nexus** Docker registry (see CI/CD section) via an `imagePullSecrets` reference (`nexus-registry-credentials`, provisioned directly with `kubectl`, not committed to source).
+- Liveness/readiness probes: `backend`/`frontend` use standard timings; `audit-service`, `notification-service`, `feedback-service` use extended `initialDelaySeconds` (90s/60s) to tolerate slower JVM startup under constrained local-dev CPU.
 
 ---
 
-### 4. **Feedback Service (Port 8084)**
-Collects and aggregates customer satisfaction data.
+## CI/CD Pipeline
 
-| Resource | Create | Read | Update | Delete |
-|----------|--------|------|--------|--------|
-| **Feedback Records** | ✅ POST /feedback | ✅ GET /feedback/{id} | ✅ PUT /feedback/{id} | ❌ No delete |
-| **Ratings Aggregate** | ✅ Auto-generated | ✅ GET /ratings/summary | ❌ Calculated | ❌ No delete |
-| **Comments** | ✅ POST /feedback/{id}/comments | ✅ GET /feedback/{id}/comments | ✅ PUT /feedback/{id}/comments | ✅ DELETE /feedback/{id}/comments |
-| **Sentiment Analysis** | ✅ Auto-generated | ✅ GET /sentiment | ❌ Calculated | ❌ No delete |
+Two CI systems, deliberately split in responsibility:
 
-**Database:** MongoDB collection `feedback` in `capsule_feedback`
-**Responsibilities:**
-- Collect 1-5 star ratings
-- Store customer comments
-- Aggregate satisfaction metrics
-- Display on operations dashboard
-- Support for feedback-based improvements
+| System | Role | Trigger |
+|---|---|---|
+| **GitHub Actions** (`.github/workflows/ci.yml`) | Pull-request/merge test gate: backend unit + Mongo-backed integration tests, frontend test/lint/build. No image build or deploy. | Push/PR to `main` |
+| **Jenkins** (`Jenkinsfile`, job `ci-cd-pipeline`, running in WSL Ubuntu) | Full pipeline: everything GitHub Actions does, plus building all 5 Docker images (tagged with commit SHA), pushing them to Nexus, and (manually, via `kubectl`) deploying to the Kind cluster. | Manual **Build Now** only — no webhook |
+
+Pipeline stages: checkout & metadata → toolchain check → backend unit tests (4 modules) → backend integration tests (throwaway `mongo:7.0` container) → frontend validation (`npm ci`/`test`/`lint`/`build`) → Docker image build (all 5 services) → push to Nexus.
+
+Registry: self-hosted **Nexus Repository OSS**, Docker hosted repo `capsule-docker` on `localhost:8092` (plain HTTP, registered as an insecure registry on both the Docker daemon and the Kind node's containerd).
+
+Full operational detail (credentials, environment map, manual deployment steps, smoke tests, rollback, known environment deviations) is documented in `docs/devops/Jenkins_Operations_Runbook.md`.
 
 ---
 
-## 🔌 Service Endpoints Summary
+## MongoDB Data Model (per service, one logical DB each)
 
-### Backend Service (Port 8080)
-```
-Customer Management:
-  POST   /returns                      → Create return request
-  GET    /returns                      → List all returns
-  GET    /returns/{id}                 → Get return details
-  PUT    /returns/{id}                 → Update return request
-
-Inspection Workflow:
-  POST   /returns/{id}/inspect         → Record inspection
-  GET    /returns/{id}/inspection      → Get inspection details
-  PUT    /returns/{id}/inspect         → Update inspection
-
-Refund Management:
-  POST   /returns/{id}/approve         → Approve refund
-  POST   /returns/{id}/reject          → Reject refund
-  GET    /returns/{id}/decision        → Get refund decision
-
-Disposition:
-  POST   /returns/{id}/disposition     → Create disposition order
-  GET    /returns/{id}/disposition     → Get disposition status
-
-Analytics & Monitoring:
-  GET    /analytics                    → Get KPIs & metrics
-  GET    /health                       → Health check
-  GET    /swagger-ui.html              → API documentation
-```
-
-### Notification Service (Port 8081)
-```
-Notifications:
-  GET    /notifications                → List notifications
-  GET    /notifications/{id}           → Get notification detail
-  PUT    /notifications/{id}/status    → Update status (delivered/failed)
-
-Preferences:
-  POST   /preferences                  → Set notification preferences
-  GET    /preferences/{userId}         → Get user preferences
-  PUT    /preferences/{userId}         → Update preferences
-```
-
-### Audit Service (Port 8082)
-```
-Audit Logs:
-  POST   /audit-logs                   → Create audit entry
-  GET    /audit-logs                   → Query audit logs (with filtering)
-  GET    /audit-logs/{id}              → Get specific audit entry
-
-Compliance:
-  GET    /reports/compliance           → Generate compliance report
-  GET    /health                       → Service health
-```
-
-### Feedback Service (Port 8084)
-```
-Feedback:
-  POST   /feedback                     → Submit feedback
-  GET    /feedback/{id}                → Get feedback details
-  PUT    /feedback/{id}                → Update feedback
-  GET    /feedback/summary             → Get aggregated ratings
-
-Analytics:
-  GET    /ratings/summary              → Rating summary
-  GET    /sentiment                    → Sentiment analysis
-```
+- **`return_refund_db`** (`returns` collection): return request with embedded inspection, refund decision, and disposition sub-documents; `ReturnStage` state machine (e.g. `RECEIVED` → ... → refund states); idempotency on refund callbacks.
+- **`notification_db`**: notification records with type, channel, status, and template used.
+- **`audit_db`**: audit log entries keyed by entity/action/actor/timestamp.
+- **`capsule_feedback`**: feedback tied to `returnId`, with rating/comment; write is rejected unless the backend confirms the refund is completed.
 
 ---
 
-## 🗄️ MongoDB Database Schema
+## Known Gaps / Deviations (kept accurate on purpose)
 
-### Main Database (`return_refund_db`)
-```javascript
-// Collections:
-// 1. returns
-{
-  _id: ObjectId,
-  customerId: String,
-  orderId: String,
-  items: [{
-    productId: String,
-    sku: String,
-    quantity: Number,
-    reason: String
-  }],
-  status: "INITIATED|PENDING_INSPECTION|INSPECTED|APPROVED|REJECTED|REFUNDED",
-  createdAt: ISODate,
-  updatedAt: ISODate,
-  inspection: {
-    performedBy: String,
-    condition: "UNOPENED|DEFECTIVE|DAMAGED",
-    notes: String,
-    timestamp: ISODate
-  },
-  refund: {
-    amount: Number,
-    approvedBy: String,
-    decision: "APPROVED|REJECTED",
-    reason: String,
-    timestamp: ISODate
-  },
-  disposition: {
-    type: "RESALE|REFURBISHMENT|DISPOSAL",
-    warehouseLocation: String,
-    timestamp: ISODate
-  }
-}
-
-// 2. analytics (materialized view)
-{
-  _id: ObjectId,
-  date: ISODate,
-  totalReturns: Number,
-  averageProcessingTime: Number,
-  approvalRate: Number,
-  refundVolume: Number,
-  dispositionBreakdown: {}
-}
-```
-
-### Notification Database (`notification_db`)
-```javascript
-{
-  _id: ObjectId,
-  returnId: String,
-  userId: String,
-  type: "EMAIL|SMS|PUSH",
-  subject: String,
-  body: String,
-  status: "QUEUED|SENT|DELIVERED|FAILED",
-  sentAt: ISODate,
-  deliveredAt: ISODate,
-  retryCount: Number,
-  error: String
-}
-```
-
-### Audit Database (`audit_db`)
-```javascript
-{
-  _id: ObjectId,
-  entityId: String,
-  entityType: "RETURN|INSPECTION|REFUND",
-  action: "CREATE|UPDATE|DELETE",
-  performedBy: String,
-  timestamp: ISODate,
-  oldValues: Object,
-  newValues: Object,
-  changeDescription: String,
-  ipAddress: String
-}
-```
-
-### Feedback Database (`capsule_feedback`)
-```javascript
-{
-  _id: ObjectId,
-  returnId: String,
-  customerId: String,
-  rating: Number, // 1-5
-  comment: String,
-  sentiment: "POSITIVE|NEUTRAL|NEGATIVE",
-  submittedAt: ISODate,
-  respondedAt: ISODate,
-  response: String
-}
-```
+- No API gateway, service mesh, message queue, or Redis cache exist in this project — inter-service calls are direct synchronous REST.
+- No authentication/authorization is implemented; role-based UI views are client-side only.
+- `k8s/secrets/capsule-secret.yaml` contains plaintext MongoDB URIs and is **not** used as the CI/CD secret source — see the runbook.
+- Jenkins is currently run with security disabled (single-developer local setup) — not suitable for shared use as-is.
+- CI toolchain deviates slightly from originally documented versions: Java 21 (repo targets 17, compiles fine under `--release 17`), Node 22 on Jenkins (Node 20 is incompatible with the frontend's `jsdom`/`vitest` versions; GitHub Actions still uses Node 20).
 
 ---
 
-## 🚀 Deployment Architecture
-
-### Local Development (Docker Compose)
-```yaml
-services:
-  mongodb:
-    image: mongo:7.0
-    ports:
-      - "27017:27017"
-    volumes:
-      - mongo-data:/data/db
-  
-  backend:
-    build: ./backend
-    ports:
-      - "8080:8080"
-    depends_on:
-      - mongodb
-    environment:
-      - SPRING_DATA_MONGODB_URI=mongodb://mongodb:27017
-  
-  notification-service:
-    build: ./notification-service
-    ports:
-      - "8081:8081"
-    depends_on:
-      - mongodb
-  
-  audit-service:
-    build: ./audit-service
-    ports:
-      - "8082:8082"
-    depends_on:
-      - mongodb
-  
-  feedback-service:
-    build: ./feedback-service
-    ports:
-      - "8084:8084"
-    depends_on:
-      - mongodb
-  
-  frontend:
-    build: ./frontend
-    ports:
-      - "5173:5173"
-    depends_on:
-      - backend
-```
-
-### Production Architecture (Cloud-Ready)
-```
-┌─────────────────────────────────────────────┐
-│        Azure / Cloud Provider               │
-├─────────────────────────────────────────────┤
-│                                             │
-│  ┌──────────────────────────────────────┐  │
-│  │    Application Gateway / CDN         │  │
-│  │  (TLS/SSL + Static Assets)           │  │
-│  └──────────────────────────────────────┘  │
-│                  │                         │
-│         ┌────────┴────────┐               │
-│         ▼                 ▼               │
-│  ┌─────────────┐   ┌──────────────────┐  │
-│  │ Frontend    │   │ Service Mesh     │  │
-│  │ Container   │   │ (Istio/Linkerd)  │  │
-│  └─────────────┘   │                  │  │
-│                    │  ┌─────────────┐ │  │
-│                    │  │ Microservices
-│                    │  │ (Containers) │ │  │
-│                    │  └─────────────┘ │  │
-│                    └──────────────────┘  │
-│                         │               │
-│         ┌───────────────┴─────────────┐ │
-│         ▼                             ▼ │
-│  ┌──────────────────┐    ┌─────────────────┐
-│  │ Azure Database   │    │ Managed Cache   │
-│  │ for MongoDB      │    │ (Redis)         │
-│  └──────────────────┘    └─────────────────┘
-│                                             │
-└─────────────────────────────────────────────┘
-```
-
----
-
-## 🔐 Security Considerations
-
-| Layer | Security Measure |
-|-------|-----------------|
-| **Network** | HTTPS/TLS encryption, VPC isolation |
-| **API** | Rate limiting, API keys, OAuth 2.0 |
-| **Database** | Encryption at rest, access control, backup |
-| **Application** | Input validation, parameterized queries, CORS |
-| **Audit** | Immutable audit logs, compliance reporting |
-
----
-
-## 📊 Scalability & Performance
-
-| Component | Scaling Strategy |
-|-----------|------------------|
-| **Frontend** | CDN distribution, static asset caching |
-| **Backend** | Horizontal scaling with load balancer |
-| **Microservices** | Container orchestration (Kubernetes) |
-| **Database** | MongoDB sharding, connection pooling |
-| **Notifications** | Message queue (RabbitMQ/Kafka) for async |
-
----
-
-## 🎯 Key Design Patterns
-
-1. **Microservices Architecture** - Independent services, loosely coupled
-2. **Event-Driven** - Async communication via notifications
-3. **Audit Trail** - Immutable event log for compliance
-4. **Idempotent Operations** - Prevent duplicate refunds
-5. **API Gateway** - Single entry point for all clients
-6. **Repository Pattern** - Abstraction over MongoDB
-7. **Role-Based Access Control** - Fine-grained permissions
-
----
-
-## 📞 Support & Contact
-
-For architecture questions or deployment support, refer to:
-- [Microservices Documentation](./microservices.md)
-- [API Documentation](http://localhost:8080/swagger-ui.html)
-- [Implementation Roadmap](./docs/IMPLEMENTATION_ROADMAP.md)
+## References
+- [microservices.md](./microservices.md) — service-level detail
+- [Jenkins_Operations_Runbook.md](../devops/Jenkins_Operations_Runbook.md) — CI/CD operations
+- [Jenkins_Implementation_Plan.md](../Jenkins_Implementation_Plan.md) — implementation history and step-by-step evidence
+- [docker-k8s-roadmap.md](../devops/docker-k8s-roadmap.md) — Docker/K8s roadmap

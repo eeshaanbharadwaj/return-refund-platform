@@ -26,7 +26,8 @@ pipeline {
         MONGO_CONTAINER_NAME = "mongo-ci-${env.BUILD_NUMBER}"
         MONGO_TEST_PORT = '27117'
         IMAGE_NAMESPACE = 'capsule'
-        GIT_SHORT_SHA = ''
+        NEXUS_REGISTRY = 'localhost:8092'
+        NEXUS_CREDENTIALS_ID = 'nexus-credentials'
     }
 
     stages {
@@ -35,7 +36,13 @@ pipeline {
             steps {
                 checkout scm
                 script {
-                    env.GIT_SHORT_SHA = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
+                    // env.GIT_COMMIT is populated automatically by the Git plugin's
+                    // checkout step; fall back to a direct git call if it is ever absent.
+                    def resolvedSha = env.GIT_COMMIT?.trim()
+                    if (!resolvedSha) {
+                        resolvedSha = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
+                    }
+                    env.GIT_SHORT_SHA = resolvedSha.take(12)
                     echo "Building commit ${env.GIT_SHORT_SHA} (build #${env.BUILD_NUMBER})"
                 }
             }
@@ -133,10 +140,15 @@ pipeline {
         }
 
         stage('Build Docker Images') {
+            // Note: this is a simple Pipeline job (not Multibranch), so the
+            // declarative `branch`/`changeRequest` when-conditions are not
+            // applicable here (they always evaluate false and silently skip
+            // the stage). We gate on the actual checked-out branch name
+            // instead, resolved from the Git plugin's GIT_BRANCH variable.
             when {
-                anyOf {
-                    branch 'main'
-                    changeRequest()
+                expression {
+                    def branchRef = env.GIT_BRANCH ?: ''
+                    return branchRef.endsWith('main')
                 }
             }
             steps {
@@ -145,6 +157,34 @@ pipeline {
                     for (svc in services) {
                         echo "Building image for ${svc}:${env.GIT_SHORT_SHA}"
                         sh "docker build -t ${IMAGE_NAMESPACE}/${svc}:${env.GIT_SHORT_SHA} -t ${IMAGE_NAMESPACE}/${svc}:build-${env.BUILD_NUMBER} ./${svc}"
+                    }
+                }
+            }
+        }
+
+        stage('Push Images to Nexus') {
+            when {
+                expression {
+                    def branchRef = env.GIT_BRANCH ?: ''
+                    return branchRef.endsWith('main')
+                }
+            }
+            steps {
+                script {
+                    def services = ['backend', 'audit-service', 'notification-service', 'feedback-service', 'frontend']
+                    withCredentials([usernamePassword(credentialsId: env.NEXUS_CREDENTIALS_ID, usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASS')]) {
+                        sh 'echo "$NEXUS_PASS" | docker login ${NEXUS_REGISTRY} -u "$NEXUS_USER" --password-stdin'
+                        for (svc in services) {
+                            def commitTag = "${env.NEXUS_REGISTRY}/${IMAGE_NAMESPACE}/${svc}:${env.GIT_SHORT_SHA}"
+                            def buildTag = "${env.NEXUS_REGISTRY}/${IMAGE_NAMESPACE}/${svc}:build-${env.BUILD_NUMBER}"
+                            sh """
+                                docker tag ${IMAGE_NAMESPACE}/${svc}:${env.GIT_SHORT_SHA} ${commitTag}
+                                docker tag ${IMAGE_NAMESPACE}/${svc}:build-${env.BUILD_NUMBER} ${buildTag}
+                                docker push ${commitTag}
+                                docker push ${buildTag}
+                            """
+                        }
+                        sh 'docker logout ${NEXUS_REGISTRY}'
                     }
                 }
             }

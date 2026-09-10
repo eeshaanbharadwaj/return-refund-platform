@@ -15,10 +15,12 @@ spec:
       labels:
         app: feedback-service
     spec:
+      imagePullSecrets:
+      - name: nexus-registry-credentials
       containers:
       - name: feedback-service
-        image: capsule/feedback-service:latest
-        imagePullPolicy: IfNotPresent
+        image: 172.20.0.3:8092/capsule/feedback-service:471d33a150df
+        imagePullPolicy: Always
         ports:
         - containerPort: 8084
           name: http
@@ -44,11 +46,13 @@ spec:
           httpGet:
             path: /actuator/health/liveness
             port: 8084
-          initialDelaySeconds: 30
+          initialDelaySeconds: 90
           periodSeconds: 10
+          failureThreshold: 5
         readinessProbe:
           httpGet:
             path: /actuator/health/readiness
             port: 8084
-          initialDelaySeconds: 20
+          initialDelaySeconds: 60
           periodSeconds: 10
+          failureThreshold: 5

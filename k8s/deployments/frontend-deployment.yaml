@@ -22,10 +22,12 @@ spec:
       labels:
         app: frontend
     spec:
+      imagePullSecrets:
+      - name: nexus-registry-credentials
       containers:
       - name: frontend
-        image: capsule/frontend:v1.0.3
-        imagePullPolicy: IfNotPresent
+        image: 172.20.0.3:8092/capsule/frontend:471d33a150df
+        imagePullPolicy: Always
         ports:
         - containerPort: 80
           name: http

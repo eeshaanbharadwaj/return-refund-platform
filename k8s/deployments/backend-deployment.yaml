@@ -15,10 +15,12 @@ spec:
       labels:
         app: backend
     spec:
+      imagePullSecrets:
+      - name: nexus-registry-credentials
       containers:
       - name: backend
-        image: capsule/backend:latest
-        imagePullPolicy: IfNotPresent
+        image: 172.20.0.3:8092/capsule/backend:471d33a150df
+        imagePullPolicy: Always
         ports:
         - containerPort: 8080
           name: http

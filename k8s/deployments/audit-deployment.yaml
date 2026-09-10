@@ -15,10 +15,12 @@ spec:
       labels:
         app: audit-service
     spec:
+      imagePullSecrets:
+      - name: nexus-registry-credentials
       containers:
       - name: audit-service
-        image: capsule/audit-service:latest
-        imagePullPolicy: IfNotPresent
+        image: 172.20.0.3:8092/capsule/audit-service:471d33a150df
+        imagePullPolicy: Always
         ports:
         - containerPort: 8082
           name: http
@@ -39,11 +41,13 @@ spec:
           httpGet:
             path: /actuator/health/liveness
             port: 8082
-          initialDelaySeconds: 30
+          initialDelaySeconds: 90
           periodSeconds: 10
+          failureThreshold: 5
         readinessProbe:
           httpGet:
             path: /actuator/health/readiness
             port: 8082
-          initialDelaySeconds: 20
+          initialDelaySeconds: 60
           periodSeconds: 10
+          failureThreshold: 5

@@ -392,16 +392,16 @@ The Jenkins implementation is complete only when all of the following are true:
 | Step | Description | Status | Evidence / next action |
 |---:|---|---|---|
 | 0 | Read-only repository and deployment analysis | `Done` | Evidence gathered from source, build files, Dockerfiles, Compose, Kubernetes manifests, tests, and `.github/workflows/ci.yml`. |
-| 1 | Confirm Jenkins and WSL toolchain | `Pending` | Requires explicit approval and live WSL/Jenkins checks. |
-| 2 | Define Jenkins credentials and trust boundaries | `Pending` | Requires explicit approval and registry/cluster decisions. |
-| 3 | Add Jenkins Pipeline as Code | `Pending` | Requires approval after Step 1. |
-| 4 | Implement Java validation stages | `Pending` | Requires approval after Step 3. |
-| 5 | Implement frontend validation stages | `Pending` | Requires approval after Step 3. |
-| 6 | Add quality and dependency checks | `Pending` | Tool selection requires approval. |
-| 7 | Build and tag Docker images | `Pending` | Requires passing validation and approval. |
-| 8 | Push images to registry | `Pending` | Requires registry and credential approval. |
-| 9 | Make Kubernetes image references release-safe | `Pending` | Requires image strategy approval. |
-| 10 | Deploy to Kind Kubernetes | `Pending` | Requires secret and cluster approval. |
-| 11 | Run post-deployment smoke tests | `Pending` | Requires successful deployment. |
-| 12 | Add promotion approval and rollback | `Pending` | Requires a known-good image and test environment. |
-| 13 | Document operations and CI ownership | `Pending` | Requires final Jenkins ownership decision. |
+| 1 | Confirm Jenkins and WSL toolchain | `Done` | WSL Ubuntu 26.04 verified; Java 21, Maven 3.9.12, Node 22.23.2 (upgraded from 20 due to jsdom incompatibility), Docker 29.8.0, kubectl v1.37.0, kind v0.34.0 all installed/confirmed; `kubectl get namespace capsule` returned `Active`. |
+| 2 | Define Jenkins credentials and trust boundaries | `Done` | Credential IDs `github-credentials` and `nexus-credentials` created (Username/password, no secret values in repo or console log); Kind confirmed as the only deployment target; `k8s/secrets/capsule-secret.yaml` excluded from automated provisioning — a separate `nexus-registry-credentials` Kubernetes Secret is provisioned directly via `kubectl`, not from source. |
+| 3 | Add Jenkins Pipeline as Code | `Done` | Root `Jenkinsfile` committed to `main`/`develop`; Jenkins job `ci-cd-pipeline` loads it via "Pipeline script from SCM"; `disableConcurrentBuilds`, `timestamps`, 45-min timeout, and 20-build log retention configured. |
+| 4 | Implement Java validation stages | `Done` | All 4 modules unit tested (backend excludes `*IntegrationTest`); backend integration tests run against a throwaway `mongo:7.0` container; Surefire reports archived every run (Jenkins build #3-#5 evidence). |
+| 5 | Implement frontend validation stages | `Done` | `npm ci`, `npm run test`, `npm run lint`, `npm run build` all run as independent commands in the "Frontend Validation" stage; build output archived. |
+| 6 | Add quality and dependency checks | `Deferred` | Not implemented in this pass; no Sonar/dependency-audit tooling was approved or added. Revisit as a follow-up if required. |
+| 7 | Build and tag Docker images | `Done` | All 5 images (`backend`, `audit-service`, `notification-service`, `feedback-service`, `frontend`) built and tagged with both the 12-char commit SHA and `build-<BUILD_NUMBER>`; Docker DNS issue (corporate DNS unreachable inside containers) fixed by adding public DNS to the daemon config. |
+| 8 | Push images to registry | `Done` | Registry selected: self-hosted **Nexus Repository OSS** (Docker hosted repo `capsule-docker` on `localhost:8092`). All 5 images pushed and confirmed via Nexus search API (Jenkins build #5); credentials masked in console log via `withCredentials`. |
+| 9 | Make Kubernetes image references release-safe | `Done` | All 5 Deployments updated to reference `172.20.0.3:8092/capsule/<service>:<commit-sha>` with `imagePullPolicy: Always` and `imagePullSecrets: nexus-registry-credentials`; frontend `v1.0.3` vs `latest` mismatch resolved — all services now share one commit-SHA tag. |
+| 10 | Deploy to Kind Kubernetes | `Done` | Namespace/ConfigMap verified present; registry made reachable from Kind via `docker network connect kind nexus` + containerd `hosts.toml`; manifests validated (`--dry-run=client`) and reviewed (`kubectl diff`) before apply; all 5 Deployments show `READY == DESIRED`; probe timing issue (JVM startup vs liveness timeout under CPU contention) found and fixed with explicit approval. |
+| 11 | Run post-deployment smoke tests | `Done` | Frontend NodePort and all 4 service Actuator health endpoints return `200`; frontend reverse-proxy to backend and audit APIs verified with real data; backend logs show no inter-service connection errors. |
+| 12 | Add promotion approval and rollback | `Pending` | Not yet implemented; `kubectl rollout undo` procedure is documented in the operations runbook but has not been exercised as a tested drill. |
+| 13 | Document operations and CI ownership | `Done` | `docs/devops/Jenkins_Operations_Runbook.md` created; CI ownership decided as split: GitHub Actions remains the PR/merge test gate, Jenkins owns build+push+deploy (manual trigger only, no webhook). |

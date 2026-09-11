@@ -1,6 +1,7 @@
 # CAP-19 Return & Refund Platform
 
 **Capstone Demo** — how the after-sales system is packaged, tested, stored, and run.
+
 ---
 
 ## 1. What the platform is
@@ -58,7 +59,7 @@ Kind NodePorts: UI `30080` · backend `30081` · notify `30082` · audit `30083`
 
 ---
 
-## 3. Why Docker, Kubernetes, Jenkins, and Nexus
+## 3. Why these tools
 
 **Problem before this work**
 
@@ -86,10 +87,12 @@ flowchart LR
 | Jenkins | Same tests, then image build and Nexus push on `main` (Build Now) |
 | Nexus | Docker hosted repo `capsule-docker` — **images only**, not Maven |
 
+**Key point:** each tool owns one part of the delivery chain. Docker packages, Jenkins verifies and publishes, Nexus stores, Ansible applies repeatable cluster actions, and Kubernetes runs the declared image versions.
+
 ---
 ---
 
-## 5. Docker and Compose
+## 4. Docker and Compose
 
 ```mermaid
 flowchart LR
@@ -124,9 +127,19 @@ flowchart LR
 - Frontend production container is Nginx, not Vite  
 - Compose tags **`latest`** — development convenience, not the Kind pin  
 
+### Demo checkpoint
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs -f backend
+```
+
+Confirm that the containers share `capsule-net`, the frontend is served by Nginx, and the backend can reach MongoDB and its dependent services.
+
 ---
 
-## 6. Jenkins and GitHub Actions
+## 5. Jenkins and GitHub Actions
 
 ### Jenkins CI/CD Pipeline
 
@@ -148,10 +161,14 @@ flowchart LR
     class F,G build
 ```
 
-## 7. Nexus
+## 6. Nexus image storage
 
 ### Nexus Artifact Repository
 Nexus is our private Docker image repository. After Jenkins successfully tests and builds the application, it pushes the Docker images to Nexus. Instead of rebuilding the application every time, Kubernetes simply pulls the required images from Nexus and deploys them. This makes deployments faster, consistent, and version-controlled.
+
+### Why the registry matters
+
+An image in Nexus is a named, retrievable build result. Kubernetes does not need to rebuild source code; it pulls the image selected by the Deployment manifest. The registry credential is supplied through a Kubernetes Secret.
 
 ```mermaid
 flowchart LR
@@ -166,7 +183,7 @@ flowchart LR
 ```
 ---
 
-## 8. Kubernetes
+## 7. Kubernetes runtime
 
 Kubernetes keeps our microservices running, scales them when needed, and automatically recovers from failures.
 Kubernetes is a container orchestration platform. It automatically deploys, manages, scales, and recovers containerized applications. Instead of manually starting and monitoring containers, Kubernetes handles that for us.
@@ -208,9 +225,19 @@ flowchart TB
     style DB fill:#DC2626,color:#fff
 ```
 
+  ### Kubernetes responsibilities
+
+  | Capability | Demonstrated by |
+  |---|---|
+  | Scheduling | Pods are placed and restarted by the cluster |
+  | Availability | Frontend and backend run with multiple replicas |
+  | Health | Readiness/liveness probes control traffic |
+  | Configuration | ConfigMaps and Secrets keep settings outside images |
+  | Scaling | Backend HPA targets a replica range of 2-5 |
+
 ---
 
-## 9. End-to-end (Kind path)
+## 8. End-to-end Kind path
 
 ```mermaid
 flowchart LR
@@ -228,4 +255,8 @@ flowchart LR
 4. Human applies Deployments  
 5. Kind pulls with the registry secret  
 6. Browser on `30080`
+
+### Key takeaway
+
+The same application moves through clear stages: tested source, immutable image, private registry, declared Kubernetes state, and observable runtime. This reduces environment drift and makes the deployment repeatable for the demo team.
 

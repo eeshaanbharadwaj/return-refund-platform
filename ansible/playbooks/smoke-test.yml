@@ -1,0 +1,64 @@
+---
+- name: Verify Capsule deployment
+  hosts: local
+  gather_facts: false
+  vars:
+    smoke_endpoints:
+      - name: frontend
+        url: http://localhost:30080/
+      - name: backend
+        url: http://localhost:30081/actuator/health
+      - name: notification
+        url: http://localhost:30082/actuator/health
+      - name: audit
+        url: http://localhost:30083/actuator/health
+      - name: feedback
+        url: http://localhost:30084/actuator/health
+  tasks:
+    - name: Wait for application deployments
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - rollout
+          - status
+          - "deployment/{{ item.name }}"
+          - --namespace
+          - "{{ kubernetes_namespace }}"
+          - --context
+          - "{{ kube_context }}"
+          - --timeout=120s
+      loop: "{{ application_deployments }}"
+      changed_when: false
+
+    - name: Check public service endpoints
+      ansible.builtin.uri:
+        url: "{{ item.url }}"
+        method: GET
+        status_code: 200
+        timeout: 10
+      loop: "{{ smoke_endpoints }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Check frontend backend proxy
+      ansible.builtin.uri:
+        url: http://localhost:30080/api/returns
+        method: GET
+        status_code: [200, 404]
+        timeout: 10
+
+    - name: Check pod readiness
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - get
+          - pods
+          - --namespace
+          - "{{ kubernetes_namespace }}"
+          - --context
+          - "{{ kube_context }}"
+          - --field-selector=status.phase!=Running
+          - --no-headers
+      register: non_running_pods
+      changed_when: false
+      failed_when: non_running_pods.stdout | trim | length > 0

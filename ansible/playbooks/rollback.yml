@@ -1,0 +1,41 @@
+---
+- name: Roll back Capsule deployments
+  hosts: local
+  gather_facts: false
+  vars:
+    rollback_all: false
+    rollback_deployments: "{{ application_deployments if rollback_all | bool else [] }}"
+  tasks:
+    - name: Require explicit rollback approval
+      ansible.builtin.assert:
+        that: rollback_all | bool
+        fail_msg: "Set rollback_all=true to perform the application rollback"
+
+    - name: Roll back each application deployment
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - rollout
+          - undo
+          - "deployment/{{ item.name }}"
+          - --namespace
+          - "{{ kubernetes_namespace }}"
+          - --context
+          - "{{ kube_context }}"
+      loop: "{{ rollback_deployments }}"
+      changed_when: true
+
+    - name: Wait for rollback completion
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - rollout
+          - status
+          - "deployment/{{ item.name }}"
+          - --namespace
+          - "{{ kubernetes_namespace }}"
+          - --context
+          - "{{ kube_context }}"
+          - --timeout=300s
+      loop: "{{ rollback_deployments }}"
+      changed_when: false

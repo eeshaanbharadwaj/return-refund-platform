@@ -1,0 +1,60 @@
+---
+- name: Validate WSL and Kind prerequisites
+  hosts: local
+  gather_facts: false
+  vars:
+    required_commands:
+      - ansible
+      - docker
+      - kind
+      - kubectl
+      - curl
+  tasks:
+    - name: Check required commands
+      ansible.builtin.command: "command -v {{ item }}"
+      loop: "{{ required_commands }}"
+      changed_when: false
+
+    - name: Check Docker daemon
+      ansible.builtin.command: docker info --format '{{ '{{' }}.ServerVersion{{ '}}' }}'
+      changed_when: false
+
+    - name: Read active Kubernetes context
+      ansible.builtin.command: kubectl config current-context
+      register: current_context
+      changed_when: false
+
+    - name: Require the expected Kind context
+      ansible.builtin.assert:
+        that:
+          - current_context.stdout | trim == kube_context
+        fail_msg: "Expected Kubernetes context {{ kube_context }}, got {{ current_context.stdout | trim }}"
+
+    - name: Check Kind cluster
+      ansible.builtin.command: kind get clusters
+      register: kind_clusters
+      changed_when: false
+
+    - name: Require the expected Kind cluster
+      ansible.builtin.assert:
+        that: kind_cluster_name in kind_clusters.stdout_lines
+        fail_msg: "Kind cluster {{ kind_cluster_name }} was not found"
+
+    - name: Check namespace
+      ansible.builtin.command: kubectl get namespace {{ kubernetes_namespace }} --context {{ kube_context }}
+      changed_when: false
+
+    - name: Check Nexus availability
+      ansible.builtin.uri:
+        url: http://{{ nexus_registry_host.split(':')[0] }}:8091/service/rest/v1/status
+        method: GET
+        status_code: 200
+        return_content: false
+
+    - name: Check required application secret exists
+      ansible.builtin.command: kubectl get secret capsule-secret -n {{ kubernetes_namespace }} --context {{ kube_context }}
+      changed_when: false
+
+    - name: Check registry pull secret exists
+      ansible.builtin.command: kubectl get secret nexus-registry-credentials -n {{ kubernetes_namespace }} --context {{ kube_context }}
+      changed_when: false

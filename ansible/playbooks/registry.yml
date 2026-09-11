@@ -1,0 +1,28 @@
+---
+- name: Ensure Nexus pull secret exists in Kind
+  hosts: local
+  gather_facts: false
+  vars:
+    registry_secret_name: nexus-registry-credentials
+  tasks:
+    - name: Require registry credentials
+      ansible.builtin.assert:
+        that:
+          - nexus_username is defined
+          - nexus_password is defined
+          - nexus_username | length > 0
+          - nexus_password | length > 0
+        fail_msg: "Pass nexus_username and nexus_password through Jenkins credentials or Ansible Vault"
+
+    - name: Create or update the registry pull secret
+      ansible.builtin.shell: >-
+        kubectl create secret docker-registry {{ registry_secret_name }}
+        --namespace {{ kubernetes_namespace }}
+        --context {{ kube_context }}
+        --docker-server={{ kubernetes_registry_host }}
+        --docker-username={{ nexus_username | quote }}
+        --docker-password={{ nexus_password | quote }}
+        --dry-run=client -o yaml |
+        kubectl apply -f - --context {{ kube_context }}
+      no_log: true
+      changed_when: true

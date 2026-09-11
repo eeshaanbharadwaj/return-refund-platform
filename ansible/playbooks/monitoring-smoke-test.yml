@@ -1,0 +1,41 @@
+---
+- name: Verify Prometheus and Grafana
+  hosts: local
+  gather_facts: false
+  tasks:
+    - name: Check Prometheus health
+      ansible.builtin.uri:
+        url: http://localhost:30090/-/healthy
+        method: GET
+        status_code: 200
+        timeout: 10
+
+    - name: Check Prometheus readiness
+      ansible.builtin.uri:
+        url: http://localhost:30090/-/ready
+        method: GET
+        status_code: 200
+        timeout: 10
+
+    - name: Check Grafana health
+      ansible.builtin.uri:
+        url: http://localhost:30091/api/health
+        method: GET
+        status_code: 200
+        timeout: 10
+
+    - name: Check Prometheus target health
+      ansible.builtin.uri:
+        url: http://localhost:30090/api/v1/targets
+        method: GET
+        status_code: 200
+        return_content: true
+        timeout: 10
+      register: prometheus_targets
+
+    - name: Require four application scrape targets
+      ansible.builtin.assert:
+        that:
+          - prometheus_targets.json.data.activeTargets | length == 4
+          - prometheus_targets.json.data.activeTargets | selectattr('health', 'equalto', 'up') | list | length == 4
+        fail_msg: "Prometheus does not report four healthy Capsule service targets"

@@ -1,4 +1,6 @@
 ---
 - import_playbook: preflight.yml
 - import_playbook: deploy.yml
+- import_playbook: monitoring.yml
 - import_playbook: smoke-test.yml
+- import_playbook: monitoring-smoke-test.yml

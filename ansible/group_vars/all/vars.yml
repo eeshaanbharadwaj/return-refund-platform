@@ -4,7 +4,7 @@ kube_context: "kind-capsule-cluster"
 kubernetes_namespace: capsule
 kind_cluster_name: capsule-cluster
 nexus_registry_host: "localhost:8092"
-kubernetes_registry_host: "172.20.0.3:8092"
+kubernetes_registry_host: "172.20.0.2:8092"
 image_namespace: capsule
 application_deployments:
   - name: backend
@@ -23,3 +23,6 @@ node_ports:
   notification-service: 30082
   audit-service: 30083
   feedback-service: 30084
+monitoring_node_ports:
+  prometheus: 30090
+  grafana: 30091

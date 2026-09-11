@@ -26,7 +26,7 @@ spec:
       - name: nexus-registry-credentials
       containers:
       - name: frontend
-        image: 172.20.0.3:8092/capsule/frontend:471d33a150df
+        image: 172.20.0.2:8092/capsule/frontend:471d33a150df
         imagePullPolicy: Always
         ports:
         - containerPort: 80

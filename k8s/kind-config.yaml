@@ -24,3 +24,11 @@ nodes:
   - containerPort: 30084
     hostPort: 30084
     protocol: TCP
+  # Prometheus NodePort (accessible at http://localhost:30090)
+  - containerPort: 30090
+    hostPort: 30090
+    protocol: TCP
+  # Grafana NodePort (accessible at http://localhost:30091)
+  - containerPort: 30091
+    hostPort: 30091
+    protocol: TCP

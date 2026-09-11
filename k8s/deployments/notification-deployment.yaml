@@ -19,7 +19,7 @@ spec:
       - name: nexus-registry-credentials
       containers:
       - name: notification-service
-        image: 172.20.0.3:8092/capsule/notification-service:471d33a150df
+        image: 172.20.0.2:8092/capsule/notification-service:471d33a150df
         imagePullPolicy: Always
         ports:
         - containerPort: 8081

@@ -126,3 +126,13 @@ tmp/
 temp/
 .cache/
 .parcel-cache/
+
+# -------------------------------------------------------------------
+# Ansible
+# -------------------------------------------------------------------
+ansible/.vault-password-file
+ansible/*.retry
+ansible/**/.vault-password-file
+ansible/**/retry
+ansible/generated/
+ansible/.kube/

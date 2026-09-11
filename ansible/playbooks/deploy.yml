@@ -1,0 +1,82 @@
+---
+- name: Deploy Capsule to Kind Kubernetes
+  hosts: local
+  gather_facts: false
+  vars:
+    registry_host: "{{ kubernetes_registry_host }}"
+    deploy_timeout: 300s
+    manifest_paths:
+      - "{{ k8s_dir }}/configmaps"
+      - "{{ k8s_dir }}/services"
+      - "{{ k8s_dir }}/deployments"
+      - "{{ k8s_dir }}/hpa"
+  tasks:
+    - name: Require an immutable image tag
+      ansible.builtin.assert:
+        that:
+          - image_tag is defined
+          - image_tag is match('^[0-9a-fA-F]{7,64}$')
+        fail_msg: "image_tag must be a Git SHA with 7 to 64 hexadecimal characters"
+
+    - name: Require the application namespace
+      ansible.builtin.command: kubectl get namespace {{ kubernetes_namespace }} --context {{ kube_context }}
+      changed_when: false
+
+    - name: Apply non-secret Kubernetes resources
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - apply
+          - --context
+          - "{{ kube_context }}"
+          - -f
+          - "{{ item }}"
+      loop: "{{ manifest_paths }}"
+      changed_when: true
+
+    - name: Set immutable image for each application deployment
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - set
+          - image
+          - "deployment/{{ item.name }}"
+          - "{{ item.name }}={{ registry_host }}/{{ image_namespace }}/{{ item.image }}:{{ image_tag }}"
+          - --namespace
+          - "{{ kubernetes_namespace }}"
+          - --context
+          - "{{ kube_context }}"
+      loop: "{{ application_deployments }}"
+      register: image_updates
+      changed_when: "'image updated' in item.stdout"
+
+    - name: Annotate deployments with the deployed commit
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - annotate
+          - deployment
+          - "{{ item.name }}"
+          - "kubernetes.io/change-cause=Ansible deployment {{ image_tag }}"
+          - --overwrite
+          - --namespace
+          - "{{ kubernetes_namespace }}"
+          - --context
+          - "{{ kube_context }}"
+      loop: "{{ application_deployments }}"
+      changed_when: true
+
+    - name: Wait for each deployment rollout
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - rollout
+          - status
+          - "deployment/{{ item.name }}"
+          - --namespace
+          - "{{ kubernetes_namespace }}"
+          - --context
+          - "{{ kube_context }}"
+          - --timeout={{ deploy_timeout }}
+      loop: "{{ application_deployments }}"
+      changed_when: false

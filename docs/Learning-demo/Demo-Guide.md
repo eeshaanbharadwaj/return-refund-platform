@@ -1,17 +1,6 @@
 # CAP-19 Return & Refund Platform
 
 **Capstone Demo** — how the after-sales system is packaged, tested, stored, and run.
-
-
-Before opening a browser, name the path:
-
-| Path | UI | What is running |
-|---|---|---|
-| **Kind** | `http://localhost:30080` | Images from Nexus, pinned to a Git SHA |
-| **Compose** | `http://localhost:3000` | Local `capsule/*:latest` |
-
-These are two runtimes. Do not treat them as one pipeline.
-
 ---
 
 ## 1. What the platform is
@@ -98,28 +87,36 @@ flowchart LR
 | Nexus | Docker hosted repo `capsule-docker` — **images only**, not Maven |
 
 ---
-
-## 4. Then vs now
-
-| | Before | Now |
-|---|---|---|
-| Run | Many terminals | Compose or Kind |
-| UI | Vite only | Nginx image + reverse proxy |
-| Quality | When someone remembers | Actions + Jenkins, reports archived |
-| Identity | Disk / floating `latest` | Commit SHA + Jenkins build number |
-| Store | Developer Docker cache | Nexus |
-| Heal / scale | Restart the process | Probes; backend HPA 2–5 at 50% CPU |
-| Config | Edit properties on disk | ConfigMap URLs, Secret Mongo URIs |
-| Release | None | Jenkins push → **reviewed** `kubectl apply` |
-
 ---
 
 ## 5. Docker and Compose
 
 ```mermaid
-flowchart TB
-  S[Source] --> B[Build: Maven or Node]
-  B --> R[Run: JRE or Nginx]
+flowchart LR
+    CI["CI Pipeline<br/>Runs Java tests"] -->|Tests pass| BUILD
+
+    subgraph DOCKER["Docker · 5 Dockerfiles"]
+        direction LR
+        BUILD["Build Images"]
+        BUILD --> JAVA["Java Services<br/>Maven: -DskipTests<br/>Runtime: JRE"]
+        BUILD --> FRONTEND["Frontend<br/>Build: Vite<br/>Runtime: Nginx"]
+    end
+
+    JAVA --> COMPOSE
+    FRONTEND --> COMPOSE
+
+    COMPOSE["Docker Compose<br/>docker-compose.yml<br/>Tag: latest"]
+    COMPOSE -.-> NOTE["latest: local development<br/>Kind: pinned versions"]
+
+    classDef primary fill:#E8F1FF,stroke:#2563EB,color:#172554,stroke-width:2px
+    classDef runtime fill:#ECFDF5,stroke:#059669,color:#064E3B,stroke-width:2px
+    classDef compose fill:#FFF7ED,stroke:#EA580C,color:#7C2D12,stroke-width:2px
+    classDef note fill:#F8FAFC,stroke:#64748B,color:#334155,stroke-dasharray:5 5
+
+    class CI,BUILD primary
+    class JAVA,FRONTEND runtime
+    class COMPOSE compose
+    class NOTE note
 ```
 
 - Five Dockerfiles + `docker-compose.yml`  
@@ -127,88 +124,89 @@ flowchart TB
 - Frontend production container is Nginx, not Vite  
 - Compose tags **`latest`** — development convenience, not the Kind pin  
 
-```mermaid
-flowchart LR
-  subgraph compose [Compose]
-    UP[compose up] --> IMG[capsule/*:latest]
-  end
-  subgraph kind [Kind]
-    J[Jenkins] --> NX[Nexus SHA]
-    NX --> DEP[Deployments]
-  end
-```
-
 ---
 
 ## 6. Jenkins and GitHub Actions
 
-```mermaid
-flowchart TB
-  G[Git main]
-  G --> A[GitHub Actions]
-  G --> J[Jenkins ci-cd-pipeline]
-  A --> T[Tests only]
-  J --> T2[Tests]
-  T2 --> I[Images on main]
-  I --> X[Nexus]
-```
-
-| | GitHub Actions | Jenkins |
-|---|---|---|
-| Trigger | Push / PR to `main` | Manual **Build Now** — no webhook |
-| Tests | 4 Java modules + frontend test / lint / build | Same bars |
-| Images | No | Yes, if branch is `main` |
-| Kubernetes | No | **No** `kubectl` stage in the Jenkinsfile |
-
-**Jenkins order:** checkout (12-char SHA) → toolchain → unit tests ×4 → integration tests on throwaway Mongo `27117` → frontend → `docker build` → `docker push`.
-
-Timeout 45 minutes. No concurrent builds. Last 20 runs kept.
-
----
-
-## 7. Nexus
+### Jenkins CI/CD Pipeline
 
 ```mermaid
 flowchart LR
-  J[Jenkins via localhost:8092] --> X[capsule-docker]
-  K[Kind via 172.20.0.3:8092] --> X
+    A["GitHub<br/>Source Code"] --> B["Checkout"]
+    B --> C["Validate<br/>Tools"]
+    C --> D["Backend Tests<br/>Unit + Integration"]
+    D --> E["Frontend<br/>Test + Build"]
+    E --> F["Build<br/>Docker Images"]
+    F --> G["Push Images<br/>to Nexus"]
+
+    classDef source fill:#E8F1FF,stroke:#2563EB,color:#172554,stroke-width:2px
+    classDef test fill:#ECFDF5,stroke:#059669,color:#064E3B,stroke-width:2px
+    classDef build fill:#FFF7ED,stroke:#EA580C,color:#7C2D12,stroke-width:2px
+
+    class A,B,C source
+    class D,E test
+    class F,G build
 ```
 
-- Jenkins authenticates with credential ID `nexus-credentials` (password not in Git)  
-- Tags: `<12-char-sha>` and `build-<BUILD_NUMBER>`  
-- Kind cannot use `localhost` (that would be the Pod). It uses Nexus on the **Kind Docker network**  
-- Cluster pull secret `nexus-registry-credentials` is created with kubectl — **not committed**  
-- MongoDB is still Docker Hub `mongo:7.0`  
-- Registry is **HTTP** (local lab, not production TLS)
+## 7. Nexus
 
-Compose does **not** use Nexus.
+### Nexus Artifact Repository
+Nexus is our private Docker image repository. After Jenkins successfully tests and builds the application, it pushes the Docker images to Nexus. Instead of rebuilding the application every time, Kubernetes simply pulls the required images from Nexus and deploys them. This makes deployments faster, consistent, and version-controlled.
 
+```mermaid
+flowchart LR
+    GitHub --> Jenkins
+    Jenkins --> Nexus
+    Nexus --> Kubernetes
+
+    style GitHub fill:#2563EB,color:#fff
+    style Jenkins fill:#059669,color:#fff
+    style Nexus fill:#EA580C,color:#fff
+    style Kubernetes fill:#7C3AED,color:#fff
+```
 ---
 
 ## 8. Kubernetes
 
-Cluster `capsule-cluster` · namespace `capsule`.
+Kubernetes keeps our microservices running, scales them when needed, and automatically recovers from failures.
+Kubernetes is a container orchestration platform. It automatically deploys, manages, scales, and recovers containerized applications. Instead of manually starting and monitoring containers, Kubernetes handles that for us.
+
+In our Return & Refund Platform, all services run inside a Kubernetes cluster. Users access the application through the frontend service. We maintain two frontend replicas for better availability.
 
 ```mermaid
 flowchart TB
-  subgraph ns [capsule]
-    FE[frontend ×2]
-    BE[backend ×2 · HPA 2–5]
-    NT[notify ×1]
-    AU[audit ×1]
-    FB[feedback ×1]
-    DB[mongodb ×1]
-  end
+
+    USER["Users"] --> INGRESS["Kubernetes Service"]
+
+    subgraph CAPSULE["capsule namespace"]
+        FE["Frontend ×2"]
+        BE["Backend ×2<br/>HPA 2-5"]
+        NT["Notification ×1"]
+        AU["Audit ×1"]
+        FB["Feedback ×1"]
+        DB[("MongoDB ×1")]
+    end
+
+    INGRESS --> FE
+    FE --> BE
+    BE --> NT
+    BE --> AU
+    BE --> FB
+    BE --> DB
+    NT --> DB
+    AU --> DB
+    FB --> DB
+
+    style USER fill:#2563EB,color:#fff
+    style INGRESS fill:#0891B2,color:#fff
+
+    style FE fill:#10B981,color:#fff
+    style BE fill:#F59E0B,color:#fff
+    style NT fill:#8B5CF6,color:#fff
+    style AU fill:#EC4899,color:#fff
+    style FB fill:#6366F1,color:#fff
+    style DB fill:#DC2626,color:#fff
 ```
-
-- Actuator liveness / readiness on Java services  
-- Frontend rolling update: max surge 1, max unavailable 0  
-- ConfigMap: in-cluster service URLs  
-- Secret: MongoDB URIs  
-- HPA: **backend only**, 50% CPU, min 2, max 5  
-- After Jenkins: confirm Nexus → pin SHA on Deployments → `kubectl diff` → `kubectl apply` → smoke UI and Actuator  
-
-Rollback command is documented. A formal rollback **drill** is still pending.
 
 ---
 

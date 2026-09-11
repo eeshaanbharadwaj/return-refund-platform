@@ -1,0 +1,25 @@
+project_root: "{{ playbook_dir | dirname | dirname }}"
+k8s_dir: "{{ project_root }}/k8s"
+kube_context: "kind-capsule-cluster"
+kubernetes_namespace: capsule
+kind_cluster_name: capsule-cluster
+nexus_registry_host: "localhost:8092"
+kubernetes_registry_host: "172.20.0.3:8092"
+image_namespace: capsule
+application_deployments:
+  - name: backend
+    image: backend
+  - name: audit-service
+    image: audit-service
+  - name: notification-service
+    image: notification-service
+  - name: feedback-service
+    image: feedback-service
+  - name: frontend
+    image: frontend
+node_ports:
+  frontend: 30080
+  backend: 30081
+  notification-service: 30082
+  audit-service: 30083
+  feedback-service: 30084

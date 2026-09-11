@@ -19,7 +19,7 @@ spec:
       - name: nexus-registry-credentials
       containers:
       - name: audit-service
-        image: 172.20.0.3:8092/capsule/audit-service:471d33a150df
+        image: 172.20.0.2:8092/capsule/audit-service:471d33a150df
         imagePullPolicy: Always
         ports:
         - containerPort: 8082

@@ -1,0 +1,113 @@
+name: CI
+
+# Runs on every push and pull request targeting main, so regressions like
+# DEF-001 (feedback-service NPE) are caught automatically before merge
+# instead of relying on manual test runs. See docs/Testing.md §5 (P4 - CI/CD)
+# and §6.14 (TC-066/TC-067/TC-068).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    name: Backend unit tests (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [backend, audit-service, notification-service, feedback-service]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Run unit tests (${{ matrix.module }})
+        working-directory: ${{ matrix.module }}
+        # 'backend' has @SpringBootTest integration tests that require a live
+        # MongoDB instance; those are excluded here and run separately in the
+        # backend-integration-tests job against a service-container Mongo.
+        run: |
+          if [ "${{ matrix.module }}" = "backend" ]; then
+            mvn -B test -Dtest='!*IntegrationTest' -DfailIfNoTests=false
+          else
+            mvn -B test -DfailIfNoTests=false
+          fi
+
+      - name: Publish surefire reports (${{ matrix.module }})
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports-${{ matrix.module }}
+          path: ${{ matrix.module }}/target/surefire-reports
+          if-no-files-found: ignore
+
+  backend-integration-tests:
+    name: Backend integration tests (MongoDB)
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand({ ping: 1 })' --quiet"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Run @SpringBootTest integration tests against live MongoDB
+        working-directory: backend
+        env:
+          SPRING_DATA_MONGODB_URI: mongodb://localhost:27017/return_refund_ci
+        run: mvn -B test -Dtest='*IntegrationTest' -DfailIfNoTests=false
+
+  frontend-checks:
+    name: Frontend lint, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run unit tests (Vitest)
+        working-directory: frontend
+        run: npm run test
+
+      # DEF-006 (pre-existing lint/build failures) has been fixed and
+      # verified locally (see docs/Testing.md §8/§9.13) - lint and build are
+      # now hard merge gates as originally intended (TC-067).
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build
+        working-directory: frontend
+        run: npm run build

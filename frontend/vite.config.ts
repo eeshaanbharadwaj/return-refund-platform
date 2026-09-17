@@ -9,7 +9,6 @@ export default defineConfig({
   server: {
     proxy: {
       '/api/returns': 'http://localhost:8080',
-      '/api/analytics': 'http://localhost:8083',
       '/api/audit-logs': 'http://localhost:8082',
       '/api/notifications': 'http://localhost:8081',
       '/api/feedback': 'http://localhost:8084',

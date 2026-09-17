@@ -18,6 +18,8 @@ import java.time.LocalDate;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -89,7 +91,7 @@ class ReturnRequestRefundIdempotencyTest {
     }
 
     @Test
-    void applyRefundCallback_differentIdempotencyKeys_areBothProcessed() {
+    void applyRefundCallback_differentIdempotencyKeys_afterPaymentAreRejected() {
         when(repository.findById("1")).thenReturn(Optional.of(existing));
         when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -99,15 +101,40 @@ class ReturnRequestRefundIdempotencyTest {
         first.setStatus("SUCCESS");
         service.applyRefundCallback("1", first);
 
-        // A genuinely different idempotencyKey (e.g. a distinct financial event,
-        // not a retry) must still be processed normally, not blocked.
+        // A different key cannot create a second payment after the return is
+        // already REFUNDED; the lifecycle guard prevents a duplicate payout.
         RefundCallbackRequest second = new RefundCallbackRequest();
         second.setTransactionId("txn-2");
         second.setIdempotencyKey("idem-2");
         second.setStatus("SUCCESS");
-        service.applyRefundCallback("1", second);
+        assertThrows(IllegalArgumentException.class, () -> service.applyRefundCallback("1", second));
 
-        verify(repository, times(2)).save(any(ReturnRequest.class));
-        verify(auditTrailService, times(2)).logRefundCallback(any(ReturnRequest.class), any(), any());
+        verify(repository, times(1)).save(any(ReturnRequest.class));
+        verify(auditTrailService, times(1)).logRefundCallback(any(ReturnRequest.class), any(), any());
+    }
+
+    @Test
+    void applyRefundCallback_sameIdempotencyKeyWithConflictingStatusIsRejected() {
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
+        when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        RefundCallbackRequest success = new RefundCallbackRequest();
+        success.setTransactionId("txn-conflict");
+        success.setIdempotencyKey("idem-conflict");
+        success.setStatus("SUCCESS");
+        service.applyRefundCallback("1", success);
+
+        RefundCallbackRequest conflictingFailure = new RefundCallbackRequest();
+        conflictingFailure.setTransactionId("txn-conflict");
+        conflictingFailure.setIdempotencyKey("idem-conflict");
+        conflictingFailure.setStatus("FAILED");
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.applyRefundCallback("1", conflictingFailure));
+
+        assertTrue(exception.getMessage().contains("Conflicting refund callback"));
+        verify(repository, times(1)).save(any(ReturnRequest.class));
+        verify(auditTrailService, times(1)).logRefundCallback(any(ReturnRequest.class), any(), any());
     }
 }

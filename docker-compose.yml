@@ -29,6 +29,12 @@ services:
       - SPRING_DATA_MONGODB_URI=mongodb://mongodb:27017/notification_db
     networks:
       - capsule-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health || curl -f -s http://localhost:8081/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
     depends_on:
       mongodb:
         condition: service_healthy
@@ -46,6 +52,12 @@ services:
       - SPRING_DATA_MONGODB_URI=mongodb://mongodb:27017/audit_db
     networks:
       - capsule-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health || curl -f -s http://localhost:8082/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
     depends_on:
       mongodb:
         condition: service_healthy
@@ -64,6 +76,12 @@ services:
       - RETURN_SERVICE_URL=http://backend:8080
     networks:
       - capsule-net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8084/actuator/health || curl -f -s http://localhost:8084/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
     depends_on:
       mongodb:
         condition: service_healthy
@@ -87,9 +105,15 @@ services:
       mongodb:
         condition: service_healthy
       notification-service:
-        condition: service_started
+        condition: service_healthy
       audit-service:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health || curl -f -s http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   frontend:
     image: capsule/frontend:latest
@@ -103,7 +127,37 @@ services:
     networks:
       - capsule-net
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+    networks:
+      - capsule-net
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:-admin}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      - capsule-net
+    depends_on:
+      - prometheus
 
 networks:
   capsule-net:
@@ -111,3 +165,5 @@ networks:
 
 volumes:
   mongodb_data:
+  grafana_data:
+

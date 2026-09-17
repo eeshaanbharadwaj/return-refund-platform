@@ -1,4 +1,4 @@
-import { ANALYTICS_API_BASE, RETURNS_API_BASE } from '../../../config/api'
+import { RETURNS_API_BASE } from '../../../config/api'
 import type {
   AgeingBucket,
   Kpi,
@@ -85,22 +85,6 @@ async function readDashboard(url: string): Promise<OperationsAnalytics> {
   return normalize((await response.json()) as RawDashboard)
 }
 
-/**
- * Prefer the analytics microservice; fall back to the core return-service
- * aggregate if it is unavailable or errors (network failure, non-2xx,
- * malformed JSON). The two backends do not guarantee identical response
- * shapes (see the `??` fallbacks in `normalize()` above), which is why this
- * function is tolerant of either succeeding. The original failure reason
- * from the analytics service is intentionally not propagated to the caller
- * (only the fallback's outcome matters to the UI), but it is logged here so
- * an analytics-service outage remains visible for debugging instead of
- * being completely silent.
- */
 export async function fetchOperationsAnalytics(): Promise<OperationsAnalytics> {
-  try {
-    return await readDashboard(`${ANALYTICS_API_BASE}/dashboard`)
-  } catch (err) {
-    console.warn('Analytics service unavailable, falling back to core aggregate:', err)
-    return readDashboard(`${RETURNS_API_BASE}/operations/analytics`)
-  }
+  return readDashboard(`${RETURNS_API_BASE}/operations/analytics`)
 }

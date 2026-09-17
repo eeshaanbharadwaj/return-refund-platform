@@ -7,6 +7,8 @@ import com.capsule.audit.exception.ResourceNotFoundException;
 import com.capsule.audit.model.ActionType;
 import com.capsule.audit.model.AuditLogEntry;
 import com.capsule.audit.repository.AuditLogRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -16,6 +18,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -28,10 +31,26 @@ public class AuditLogService {
     private static final Logger log = LoggerFactory.getLogger(AuditLogService.class);
 
     private final Optional<AuditLogRepository> repository;
+    private final MeterRegistry meterRegistry;
     private final Map<String, AuditLogEntry> inMemoryStore = new ConcurrentHashMap<>();
 
-    public AuditLogService(Optional<AuditLogRepository> repository) {
+    @org.springframework.beans.factory.annotation.Autowired
+    public AuditLogService(Optional<AuditLogRepository> repository,
+                           MeterRegistry meterRegistry) {
         this.repository = repository;
+        this.meterRegistry = meterRegistry != null ? meterRegistry : new SimpleMeterRegistry();
+    }
+
+    public AuditLogService(Optional<AuditLogRepository> repository) {
+        this(repository, new SimpleMeterRegistry());
+    }
+
+    private void recordMetricSafely(Runnable runnable) {
+        try {
+            runnable.run();
+        } catch (Exception ex) {
+            log.warn("Failed to record metric: {}", ex.getMessage());
+        }
     }
 
     public AuditLogResponse createAuditLog(CreateAuditLogRequest request) {
@@ -49,6 +68,10 @@ public class AuditLogService {
         AuditLogEntry saved = persist(entry);
         log.info("Recorded audit log [{}] action=[{}] actor=[{}] returnId=[{}]",
                 saved.getId(), saved.getAction(), saved.getActor(), saved.getReturnRequestId());
+
+        String eventType = saved.getAction() != null ? saved.getAction().name().toLowerCase(Locale.ROOT) : "unknown";
+        recordMetricSafely(() -> meterRegistry.counter("capsule_audit_events_written_total",
+                "event_type", eventType).increment());
 
         return AuditLogResponse.fromEntity(saved);
     }

@@ -1,6 +1,7 @@
 package com.capsule.returnrefund;
 
 import com.capsule.returnrefund.dto.CreateReturnRequest;
+import com.capsule.returnrefund.dto.RecordInspectionRequest;
 import com.capsule.returnrefund.exception.ReturnNotFoundException;
 import com.capsule.returnrefund.model.RefundStatus;
 import com.capsule.returnrefund.model.ReturnRequest;
@@ -8,10 +9,11 @@ import com.capsule.returnrefund.model.ReturnStage;
 import com.capsule.returnrefund.repository.ReturnRequestRepository;
 import com.capsule.returnrefund.service.ReturnAuditTrailService;
 import com.capsule.returnrefund.service.ReturnRequestService;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -33,13 +35,16 @@ class ReturnRequestServiceTest {
     @Mock
     private ReturnAuditTrailService auditTrailService;
 
-    @InjectMocks
+    private MeterRegistry meterRegistry;
     private ReturnRequestService service;
 
     private ReturnRequest existing;
 
     @BeforeEach
     void setUp() {
+        meterRegistry = new SimpleMeterRegistry();
+        service = new ReturnRequestService(repository, auditTrailService, Optional.empty(), meterRegistry);
+
         existing = new ReturnRequest();
         existing.setId("1");
         existing.setOrderId("ORD-1001");
@@ -72,6 +77,8 @@ class ReturnRequestServiceTest {
         assertEquals("ORD-1002", created.getOrderId());
         assertEquals(ReturnStage.REQUESTED, created.getStage());
         assertEquals("2", created.getId());
+        assertEquals(1.0, meterRegistry.get("capsule_return_requests_total")
+                .tag("status", "created").counter().count());
     }
 
     @Test
@@ -104,6 +111,54 @@ class ReturnRequestServiceTest {
         assertEquals(ReturnStage.RECEIVED, result.getStage());
         verify(repository).save(any(ReturnRequest.class));
         verify(auditTrailService).logStatusUpdated(any(ReturnRequest.class), eq(ReturnStage.REQUESTED), eq(ReturnStage.RECEIVED));
+    }
+
+    @Test
+    void shouldRecordInspectionOnlyAfterReceipt() {
+        existing.setStage(ReturnStage.RECEIVED);
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
+        when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        RecordInspectionRequest inspection = new RecordInspectionRequest();
+        inspection.setCondition(com.capsule.returnrefund.model.InspectionCondition.GOOD);
+        inspection.setDisposition(com.capsule.returnrefund.model.Disposition.RESALE);
+
+        ReturnRequest result = service.recordInspection("1", inspection);
+
+        assertEquals(ReturnStage.INSPECTED, result.getStage());
+        verify(repository).save(existing);
+        verify(auditTrailService).logInspection(existing, ReturnStage.RECEIVED);
+    }
+
+    @Test
+    void shouldRejectInspectionBeforeReceipt() {
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
+
+        RecordInspectionRequest inspection = new RecordInspectionRequest();
+        inspection.setCondition(com.capsule.returnrefund.model.InspectionCondition.GOOD);
+        inspection.setDisposition(com.capsule.returnrefund.model.Disposition.RESALE);
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.recordInspection("1", inspection));
+
+        assertTrue(exception.getMessage().contains("must be RECEIVED"));
+        verify(repository, never()).save(any(ReturnRequest.class));
+        verifyNoInteractions(auditTrailService);
+    }
+
+    @Test
+    void shouldRejectReinspection() {
+        existing.setStage(ReturnStage.INSPECTED);
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
+
+        RecordInspectionRequest inspection = new RecordInspectionRequest();
+        inspection.setCondition(com.capsule.returnrefund.model.InspectionCondition.GOOD);
+        inspection.setDisposition(com.capsule.returnrefund.model.Disposition.RESALE);
+
+        assertThrows(IllegalArgumentException.class, () -> service.recordInspection("1", inspection));
+        verify(repository, never()).save(any(ReturnRequest.class));
+        verifyNoInteractions(auditTrailService);
     }
 
     @Test
@@ -142,6 +197,84 @@ class ReturnRequestServiceTest {
         assertEquals(ReturnStage.REFUNDED, result.getStage());
         assertEquals(RefundStatus.PAID, result.getRefundStatus());
         verify(auditTrailService).logRefundCallback(any(ReturnRequest.class), eq(ReturnStage.REFUND_APPROVED), eq("SUCCESS"));
+        assertEquals(1.0, meterRegistry.get("capsule_refunds_processed_total")
+                .tag("outcome", "success").counter().count());
+        assertTrue(meterRegistry.get("capsule_refund_processing_duration_seconds").timer().count() >= 1);
+    }
+
+    @Test
+    void decideRefund_shouldIncrementApprovedCounter() {
+        existing.setStage(ReturnStage.INSPECTED);
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
+        when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        com.capsule.returnrefund.dto.RefundDecisionRequest decision =
+                new com.capsule.returnrefund.dto.RefundDecisionRequest();
+        decision.setDecision("APPROVE");
+
+        ReturnRequest result = service.decideRefund("1", decision);
+
+        assertEquals(ReturnStage.REFUND_APPROVED, result.getStage());
+        assertEquals(1.0, meterRegistry.get("capsule_return_requests_total")
+                .tag("status", "approved").counter().count());
+    }
+
+    @Test
+    void decideRefund_shouldIncrementRejectedCounter() {
+        existing.setStage(ReturnStage.INSPECTED);
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
+        when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        com.capsule.returnrefund.dto.RefundDecisionRequest decision =
+                new com.capsule.returnrefund.dto.RefundDecisionRequest();
+        decision.setDecision("REJECT");
+
+        ReturnRequest result = service.decideRefund("1", decision);
+
+        assertEquals(ReturnStage.INSPECTED, result.getStage());
+        assertEquals(RefundStatus.FAILED, result.getRefundStatus());
+        assertEquals(1.0, meterRegistry.get("capsule_return_requests_total")
+                .tag("status", "rejected").counter().count());
+    }
+
+    @Test
+    void applyRefundCallback_shouldMarkFailedAndIncrementFailedCounter() {
+        existing.setStage(ReturnStage.REFUND_APPROVED);
+        existing.setRefundStatus(RefundStatus.APPROVED);
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
+        when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        com.capsule.returnrefund.dto.RefundCallbackRequest callback =
+                new com.capsule.returnrefund.dto.RefundCallbackRequest();
+        callback.setTransactionId("txn-failed");
+        callback.setIdempotencyKey("idem-failed");
+        callback.setStatus("FAILED");
+
+        ReturnRequest result = service.applyRefundCallback("1", callback);
+
+        assertEquals(RefundStatus.FAILED, result.getRefundStatus());
+        assertEquals(1.0, meterRegistry.get("capsule_refunds_processed_total")
+                .tag("outcome", "failed").counter().count());
+        assertTrue(meterRegistry.get("capsule_refund_processing_duration_seconds").timer().count() >= 1);
+    }
+
+    @Test
+    void applyRefundCallback_shouldRejectSuccessBeforeRefundApproval() {
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
+
+        com.capsule.returnrefund.dto.RefundCallbackRequest callback =
+                new com.capsule.returnrefund.dto.RefundCallbackRequest();
+        callback.setTransactionId("txn-unapproved");
+        callback.setIdempotencyKey("idem-unapproved");
+        callback.setStatus("SUCCESS");
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> service.applyRefundCallback("1", callback));
+
+        assertTrue(exception.getMessage().contains("must be REFUND_APPROVED"));
+        verify(repository, never()).save(any(ReturnRequest.class));
+        verifyNoInteractions(auditTrailService);
     }
 
     @Test

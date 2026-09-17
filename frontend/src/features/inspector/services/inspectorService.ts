@@ -41,6 +41,20 @@ export async function fetchInspectionQueue(): Promise<InspectionItem[]> {
 export async function submitInspectionResult(
   result: InspectionResult,
 ): Promise<void> {
+  if (result.status === 'awaiting_receipt') {
+    const receiptResponse = await fetch(`${RETURNS_API_BASE}/${result.id}/status`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ stage: 'RECEIVED' }),
+    })
+
+    if (!receiptResponse.ok) {
+      throw new Error(`Failed to record receipt (${receiptResponse.status})`)
+    }
+  }
+
   const response = await fetch(`${RETURNS_API_BASE}/${result.id}/inspection`, {
     method: 'PUT',
     headers: {

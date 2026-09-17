@@ -9,6 +9,8 @@ import com.capsule.notification.model.NotificationType;
 import com.capsule.notification.repository.NotificationRepository;
 import com.capsule.notification.service.NotificationService;
 import com.capsule.notification.service.TemplateEngineService;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,6 +24,7 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
@@ -33,12 +36,14 @@ class NotificationServiceTest {
     private NotificationRepository repository;
 
     private TemplateEngineService templateEngine;
+    private MeterRegistry meterRegistry;
     private NotificationService notificationService;
 
     @BeforeEach
     void setUp() {
         templateEngine = new TemplateEngineService();
-        notificationService = new NotificationService(Optional.of(repository), templateEngine);
+        meterRegistry = new SimpleMeterRegistry();
+        notificationService = new NotificationService(Optional.of(repository), templateEngine, meterRegistry);
     }
 
     @Test
@@ -61,6 +66,28 @@ class NotificationServiceTest {
         assertTrue(response.getTitle().contains("RET-101"));
         assertTrue(response.getMessage().contains("Wireless Earbuds"));
         assertFalse(response.isRead());
+        assertEquals(1.0, meterRegistry.get("capsule_notifications_sent_total")
+                .tag("channel", "email")
+                .tag("status", "sent")
+                .counter().count());
+    }
+
+    @Test
+    void triggerNotification_shouldIncrementFailedCounterWhenRepositoryThrows() {
+        TriggerNotificationRequest req = new TriggerNotificationRequest();
+        req.setReturnRequestId("RET-ERR");
+        req.setRecipient("fail@example.com");
+        req.setType(NotificationType.RETURN_CREATED);
+        req.setChannel(NotificationChannel.SMS);
+
+        when(repository.save(any(NotificationRecord.class))).thenThrow(new RuntimeException("db error"));
+
+        assertThrows(RuntimeException.class, () -> notificationService.triggerNotification(req));
+
+        assertEquals(1.0, meterRegistry.get("capsule_notifications_sent_total")
+                .tag("channel", "sms")
+                .tag("status", "failed")
+                .counter().count());
     }
 
     @Test

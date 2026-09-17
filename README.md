@@ -115,6 +115,20 @@ cd frontend && npm install && npm run dev
 
 UI: http://localhost:5173 (Vite proxies `/api/*` to the services).
 
+### Mock workflow smoke test
+
+With MongoDB and all four application services running, execute:
+
+```bash
+node scripts/smoke-test.js
+```
+
+The script creates its own synthetic return and verifies receipt, inspection, refund approval, simulated payment callback, feedback submission, and final `REFUNDED` / `PAID` state. Set `BACKEND_URL` or `FEEDBACK_URL` when the services use non-default addresses.
+
+### Validation status
+
+On 2026-09-15, backend unit tests, audit-service tests, notification-service tests, feedback-service tests, frontend tests, and the frontend production build passed. The full Docker Compose startup and mock end-to-end journey require Docker and should be verified on a Docker-enabled machine; Docker was unavailable in the validation environment.
+
 ---
 
 ## API summary

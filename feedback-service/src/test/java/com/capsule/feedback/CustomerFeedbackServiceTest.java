@@ -10,16 +10,18 @@ import com.capsule.feedback.exception.RefundNotCompletedException;
 import com.capsule.feedback.model.CustomerFeedback;
 import com.capsule.feedback.repository.CustomerFeedbackRepository;
 import com.capsule.feedback.service.CustomerFeedbackService;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.dao.DuplicateKeyException;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -37,11 +39,13 @@ class CustomerFeedbackServiceTest {
     @Mock
     private ReturnServiceClient returnServiceClient;
 
+    private MeterRegistry meterRegistry;
     private CustomerFeedbackService feedbackService;
 
     @BeforeEach
     void setUp() {
-        feedbackService = new CustomerFeedbackService(repository, returnServiceClient);
+        meterRegistry = new SimpleMeterRegistry();
+        feedbackService = new CustomerFeedbackService(repository, returnServiceClient, meterRegistry);
     }
 
     @Test
@@ -86,6 +90,39 @@ class CustomerFeedbackServiceTest {
         verify(repository).existsByReturnRequestId("return123");
         verify(returnServiceClient).getReturnRequest("return123");
         verify(repository).save(any(CustomerFeedback.class));
+        // Rating 5 → bucket "4-5"
+        assertEquals(1.0, meterRegistry.get("capsule_feedback_submitted_total")
+                .tag("rating_bucket", "4-5").counter().count());
+    }
+
+    @Test
+    void createFeedback_shouldIncrementLowRatingBucketCounter() {
+        CreateFeedbackRequest request = new CreateFeedbackRequest();
+        request.setReturnRequestId("return-low");
+        request.setOrderId("ORD-LOW");
+        request.setItemName("Bad Item");
+        request.setRating(2);
+        request.setComment("Poor service");
+
+        Map<String, Object> returnRequest = new HashMap<>();
+        returnRequest.put("stage", "REFUNDED");
+        returnRequest.put("refundStatus", "PAID");
+
+        CustomerFeedback savedFeedback = new CustomerFeedback();
+        savedFeedback.setId("fb-low");
+        savedFeedback.setReturnRequestId("return-low");
+        savedFeedback.setRating(2);
+        savedFeedback.setSubmittedAt(LocalDateTime.now());
+
+        when(repository.existsByReturnRequestId("return-low")).thenReturn(false);
+        when(returnServiceClient.getReturnRequest("return-low")).thenReturn(returnRequest);
+        when(repository.save(any(CustomerFeedback.class))).thenReturn(savedFeedback);
+
+        feedbackService.createFeedback(request);
+
+        // Rating 2 → bucket "1-2"
+        assertEquals(1.0, meterRegistry.get("capsule_feedback_submitted_total")
+                .tag("rating_bucket", "1-2").counter().count());
     }
 
     @Test
@@ -104,6 +141,27 @@ class CustomerFeedbackServiceTest {
         verify(repository).existsByReturnRequestId("return123");
         verify(returnServiceClient, never()).getReturnRequest(anyString());
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    void createFeedback_ConcurrentDuplicateFromMongo_ThrowsDuplicateFeedbackException() {
+        CreateFeedbackRequest request = new CreateFeedbackRequest();
+        request.setReturnRequestId("return123");
+        request.setOrderId("ORD-1001");
+        request.setItemName("Test Product");
+        request.setRating(5);
+
+        Map<String, Object> returnRequest = new HashMap<>();
+        returnRequest.put("stage", "REFUNDED");
+        returnRequest.put("refundStatus", "PAID");
+
+        when(repository.existsByReturnRequestId("return123")).thenReturn(false);
+        when(returnServiceClient.getReturnRequest("return123")).thenReturn(returnRequest);
+        when(repository.save(any(CustomerFeedback.class)))
+                .thenThrow(new DuplicateKeyException("duplicate returnRequestId"));
+
+        assertThrows(DuplicateFeedbackException.class, () -> feedbackService.createFeedback(request));
+        verify(repository).save(any(CustomerFeedback.class));
     }
 
     @Test

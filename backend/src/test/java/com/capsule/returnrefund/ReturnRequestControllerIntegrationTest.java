@@ -93,6 +93,11 @@ class ReturnRequestControllerIntegrationTest {
     @Test
     void shouldRecordInspection() throws Exception {
         String id = createReturnAndReturnId();
+        mockMvc.perform(put("/api/returns/{id}/status", id)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"stage\":\"RECEIVED\"}"))
+            .andExpect(status().isOk());
+
         String payload = "{" +
             "\"condition\":\"GOOD\"," +
             "\"disposition\":\"RESALE\"" +

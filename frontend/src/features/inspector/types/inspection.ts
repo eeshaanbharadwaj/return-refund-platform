@@ -88,6 +88,7 @@ export interface InspectionItem {
 /** Payload produced by the inspection detail form. */
 export interface InspectionResult {
   id: string
+  status: InspectionStatus
   condition: ItemCondition
   disposition: Disposition
 }

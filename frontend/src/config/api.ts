@@ -6,10 +6,6 @@ export const RETURNS_API_BASE =
   import.meta.env.VITE_RETURNS_API_BASE_URL?.trim() ||
   '/api/returns'
 
-export const ANALYTICS_API_BASE =
-  import.meta.env.VITE_ANALYTICS_API_BASE_URL?.trim() ||
-  '/api/analytics'
-
 export const AUDIT_API_BASE =
   import.meta.env.VITE_AUDIT_API_BASE_URL?.trim() ||
   '/api/audit-logs'

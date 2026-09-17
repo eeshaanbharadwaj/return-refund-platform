@@ -2,6 +2,7 @@ package com.capsule.feedback.model;
 
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
+import org.springframework.data.mongodb.core.index.Indexed;
 
 import java.time.LocalDateTime;
 
@@ -11,6 +12,7 @@ public class CustomerFeedback {
     @Id
     private String id;
 
+    @Indexed(unique = true)
     private String returnRequestId;
     private String orderId;
     private String itemName;

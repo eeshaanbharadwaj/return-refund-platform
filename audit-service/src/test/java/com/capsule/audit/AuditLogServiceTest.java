@@ -7,6 +7,8 @@ import com.capsule.audit.model.ActionType;
 import com.capsule.audit.model.AuditLogEntry;
 import com.capsule.audit.repository.AuditLogRepository;
 import com.capsule.audit.service.AuditLogService;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -29,11 +31,13 @@ class AuditLogServiceTest {
     @Mock
     private AuditLogRepository repository;
 
+    private MeterRegistry meterRegistry;
     private AuditLogService auditLogService;
 
     @BeforeEach
     void setUp() {
-        auditLogService = new AuditLogService(Optional.of(repository));
+        meterRegistry = new SimpleMeterRegistry();
+        auditLogService = new AuditLogService(Optional.of(repository), meterRegistry);
     }
 
     @Test
@@ -57,6 +61,9 @@ class AuditLogServiceTest {
         assertEquals("warehouse_inspector", response.getActor());
         assertEquals("REQUESTED", response.getPreviousState());
         assertEquals("INSPECTED", response.getNewState());
+        assertEquals(1.0, meterRegistry.get("capsule_audit_events_written_total")
+                .tag("event_type", "inspection_recorded")
+                .counter().count());
     }
 
     @Test

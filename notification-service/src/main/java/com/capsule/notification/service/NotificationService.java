@@ -7,6 +7,8 @@ import com.capsule.notification.model.NotificationChannel;
 import com.capsule.notification.model.NotificationRecord;
 import com.capsule.notification.model.NotificationStatus;
 import com.capsule.notification.repository.NotificationRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -14,9 +16,9 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -30,40 +32,71 @@ public class NotificationService {
 
     private final Optional<NotificationRepository> repository;
     private final TemplateEngineService templateEngine;
+    private final MeterRegistry meterRegistry;
 
     // In-memory fallback if MongoDB is unreachable
     private final Map<String, NotificationRecord> inMemoryStore = new ConcurrentHashMap<>();
 
+    @org.springframework.beans.factory.annotation.Autowired
     public NotificationService(Optional<NotificationRepository> repository,
-                               TemplateEngineService templateEngine) {
+                               TemplateEngineService templateEngine,
+                               MeterRegistry meterRegistry) {
         this.repository = repository;
         this.templateEngine = templateEngine;
+        this.meterRegistry = meterRegistry != null ? meterRegistry : new SimpleMeterRegistry();
+    }
+
+    public NotificationService(Optional<NotificationRepository> repository,
+                               TemplateEngineService templateEngine) {
+        this(repository, templateEngine, new SimpleMeterRegistry());
+    }
+
+    private void recordMetricSafely(Runnable runnable) {
+        try {
+            runnable.run();
+        } catch (Exception ex) {
+            log.warn("Failed to record metric: {}", ex.getMessage());
+        }
     }
 
     public NotificationResponse triggerNotification(TriggerNotificationRequest request) {
-        TemplateEngineService.TemplateResult template = templateEngine.generate(request);
+        try {
+            TemplateEngineService.TemplateResult template = templateEngine.generate(request);
 
-        NotificationRecord record = new NotificationRecord();
-        record.setId(UUID.randomUUID().toString());
-        record.setReturnRequestId(request.getReturnRequestId());
-        record.setRecipient(request.getRecipient());
-        record.setChannel(request.getChannel() != null ? request.getChannel() : NotificationChannel.EMAIL);
-        record.setType(request.getType());
-        record.setTitle(template.getTitle());
-        record.setMessage(template.getMessage());
-        record.setCreatedAt(LocalDateTime.now());
-        record.setSentAt(LocalDateTime.now());
-        record.setStatus(NotificationStatus.SENT);
-        record.setRead(false);
+            NotificationRecord record = new NotificationRecord();
+            record.setId(UUID.randomUUID().toString());
+            record.setReturnRequestId(request.getReturnRequestId());
+            record.setRecipient(request.getRecipient());
+            record.setChannel(request.getChannel() != null ? request.getChannel() : NotificationChannel.EMAIL);
+            record.setType(request.getType());
+            record.setTitle(template.getTitle());
+            record.setMessage(template.getMessage());
+            record.setCreatedAt(LocalDateTime.now());
+            record.setSentAt(LocalDateTime.now());
+            record.setStatus(NotificationStatus.SENT);
+            record.setRead(false);
 
-        // Simulate delivery via chosen channel
-        simulateChannelDispatch(record);
+            // Simulate delivery via chosen channel
+            simulateChannelDispatch(record);
 
-        NotificationRecord saved = persist(record);
-        log.info("Dispatched notification [{}] to [{}] via [{}] for return [{}]",
-                saved.getId(), saved.getRecipient(), saved.getChannel(), saved.getReturnRequestId());
+            NotificationRecord saved = persist(record);
+            log.info("Dispatched notification [{}] to [{}] via [{}] for return [{}]",
+                    saved.getId(), saved.getRecipient(), saved.getChannel(), saved.getReturnRequestId());
 
-        return NotificationResponse.fromEntity(saved);
+            recordMetricSafely(() -> meterRegistry.counter("capsule_notifications_sent_total",
+                    "channel", record.getChannel().name().toLowerCase(Locale.ROOT),
+                    "status", "sent").increment());
+
+            return NotificationResponse.fromEntity(saved);
+        } catch (Exception ex) {
+            String channel = request != null && request.getChannel() != null
+                    ? request.getChannel().name().toLowerCase(Locale.ROOT)
+                    : "email";
+            recordMetricSafely(() -> meterRegistry.counter("capsule_notifications_sent_total",
+                    "channel", channel,
+                    "status", "failed").increment());
+            throw ex;
+        }
     }
 
     public List<NotificationResponse> getAllNotifications(String recipient, String returnRequestId) {

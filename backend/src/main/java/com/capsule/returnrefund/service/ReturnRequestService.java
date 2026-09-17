@@ -12,6 +12,9 @@ import com.capsule.returnrefund.model.RefundStatus;
 import com.capsule.returnrefund.model.ReturnRequest;
 import com.capsule.returnrefund.model.ReturnStage;
 import com.capsule.returnrefund.repository.ReturnRequestRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -40,28 +43,58 @@ public class ReturnRequestService {
     private final ReturnRequestRepository repository;
     private final ReturnAuditTrailService auditTrailService;
     private final java.util.Optional<com.capsule.returnrefund.client.NotificationServiceClient> notificationServiceClient;
-    private final java.util.Optional<com.capsule.returnrefund.client.AnalyticsServiceClient> analyticsServiceClient;
+    private final MeterRegistry meterRegistry;
 
     @org.springframework.beans.factory.annotation.Autowired
     public ReturnRequestService(ReturnRequestRepository repository,
                                 ReturnAuditTrailService auditTrailService,
                                 java.util.Optional<com.capsule.returnrefund.client.NotificationServiceClient> notificationServiceClient,
-                                java.util.Optional<com.capsule.returnrefund.client.AnalyticsServiceClient> analyticsServiceClient) {
+                                MeterRegistry meterRegistry) {
         this.repository = repository;
         this.auditTrailService = auditTrailService;
         this.notificationServiceClient = notificationServiceClient;
-        this.analyticsServiceClient = analyticsServiceClient;
-    }
-
-    public ReturnRequestService(ReturnRequestRepository repository,
-                                ReturnAuditTrailService auditTrailService) {
-        this(repository, auditTrailService, java.util.Optional.empty(), java.util.Optional.empty());
+        this.meterRegistry = meterRegistry != null ? meterRegistry : new SimpleMeterRegistry();
     }
 
     public ReturnRequestService(ReturnRequestRepository repository,
                                 ReturnAuditTrailService auditTrailService,
                                 java.util.Optional<com.capsule.returnrefund.client.NotificationServiceClient> notificationServiceClient) {
-        this(repository, auditTrailService, notificationServiceClient, java.util.Optional.empty());
+        this(repository, auditTrailService, notificationServiceClient, new SimpleMeterRegistry());
+    }
+
+    public ReturnRequestService(ReturnRequestRepository repository,
+                                ReturnAuditTrailService auditTrailService) {
+        this(repository, auditTrailService, java.util.Optional.empty(), new SimpleMeterRegistry());
+    }
+
+    /**
+     * Safe metric recording helper ensuring that metric failure never interrupts business flows.
+     */
+    private void recordMetricSafely(Runnable runnable) {
+        try {
+            runnable.run();
+        } catch (Exception ex) {
+            log.warn("Failed to record metric: {}", ex.getMessage());
+        }
+    }
+
+    private Timer.Sample startTimerSafely() {
+        try {
+            return Timer.start(meterRegistry);
+        } catch (Exception ex) {
+            log.warn("Failed to start timer metric: {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    private void stopTimerSafely(Timer.Sample sample, String timerName) {
+        if (sample != null) {
+            try {
+                sample.stop(meterRegistry.timer(timerName));
+            } catch (Exception ex) {
+                log.warn("Failed to stop timer metric {}: {}", timerName, ex.getMessage());
+            }
+        }
     }
 
     /**
@@ -99,6 +132,8 @@ public class ReturnRequestService {
 
         ReturnRequest saved = repository.save(returnRequest);
         auditTrailService.logCreated(saved);
+
+        recordMetricSafely(() -> meterRegistry.counter("capsule_return_requests_total", "status", "created").increment());
 
         dispatchNotification(client -> client.sendNotification(
                 saved.getId(),
@@ -190,6 +225,12 @@ public class ReturnRequestService {
         ReturnRequest existing = getReturnRequestById(id);
         ReturnStage previousStage = existing.getStage();
 
+        if (previousStage != ReturnStage.RECEIVED) {
+            throw new IllegalArgumentException(
+                    "Cannot record inspection for return in stage " + previousStage
+                            + ": the return must be RECEIVED before inspection.");
+        }
+
         existing.setInspectionCondition(input.getCondition());
         existing.setDisposition(input.getDisposition());
         existing.setInspectedAt(LocalDate.now());
@@ -274,6 +315,8 @@ public class ReturnRequestService {
             ReturnRequest saved = repository.save(existing);
             auditTrailService.logRefundDecision(saved, previousStage, ReturnStage.REFUND_APPROVED, "APPROVE");
 
+            recordMetricSafely(() -> meterRegistry.counter("capsule_return_requests_total", "status", "approved").increment());
+
             dispatchNotification(client -> client.sendNotification(
                     saved.getId(),
                     customerRecipient(saved),
@@ -291,6 +334,8 @@ public class ReturnRequestService {
             ReturnRequest saved = repository.save(existing);
             auditTrailService.logRefundDecision(saved, previousStage, ReturnStage.INSPECTED, "REJECT");
 
+            recordMetricSafely(() -> meterRegistry.counter("capsule_return_requests_total", "status", "rejected").increment());
+
             dispatchNotification(client -> client.sendNotification(
                     saved.getId(),
                     customerRecipient(saved),
@@ -307,63 +352,75 @@ public class ReturnRequestService {
 
     /** Apply a payment-gateway style callback after refund approval. */
     public ReturnRequest applyRefundCallback(String id, RefundCallbackRequest input) {
-        ReturnRequest existing = getReturnRequestById(id);
+        Timer.Sample sample = startTimerSafely();
+        try {
+            ReturnRequest existing = getReturnRequestById(id);
 
-        // DEF-002 fix: if this exact idempotencyKey was already applied to this
-        // return, treat the callback as a safe no-op retry (e.g. payment-gateway
-        // webhook redelivery) and return the current state as-is instead of
-        // re-saving and re-logging the same financial event a second time.
-        String requestedKey = input.getIdempotencyKey();
-        if (requestedKey != null && requestedKey.equals(existing.getLastRefundCallbackIdempotencyKey())) {
-            log.info("Duplicate refund callback ignored for return {} (idempotencyKey={})", id, requestedKey);
-            return existing;
+            // DEF-002 fix: if this exact idempotencyKey was already applied to this
+            // return, treat the callback as a safe no-op retry (e.g. payment-gateway
+            // webhook redelivery) and return the current state as-is instead of
+            // re-saving and re-logging the same financial event a second time.
+            String requestedKey = input.getIdempotencyKey();
+            String status = input.getStatus() == null ? "" : input.getStatus().trim().toUpperCase(Locale.ROOT);
+
+            if (requestedKey != null && requestedKey.equals(existing.getLastRefundCallbackIdempotencyKey())) {
+                boolean sameOutcome = ("SUCCESS".equals(status) && existing.getRefundStatus() == RefundStatus.PAID)
+                        || ("FAILED".equals(status) && existing.getRefundStatus() == RefundStatus.FAILED);
+                if (sameOutcome) {
+                    log.info("Duplicate refund callback ignored for return {} (idempotencyKey={})", id, requestedKey);
+                    return existing;
+                }
+                throw new IllegalArgumentException(
+                        "Conflicting refund callback for idempotencyKey " + requestedKey + ".");
+            }
+
+            ReturnStage previousStage = existing.getStage();
+
+            if ("SUCCESS".equals(status)) {
+                if (previousStage != ReturnStage.REFUND_APPROVED) {
+                    throw new IllegalArgumentException(
+                            "Cannot apply successful refund callback for return in stage " + previousStage
+                                    + ": the return must be REFUND_APPROVED first.");
+                }
+                existing.setStage(ReturnStage.REFUNDED);
+                existing.setRefundStatus(RefundStatus.PAID);
+            } else if ("FAILED".equals(status)) {
+                existing.setRefundStatus(RefundStatus.FAILED);
+            } else {
+                throw new IllegalArgumentException("status must be SUCCESS or FAILED");
+            }
+
+            existing.setLastRefundCallbackIdempotencyKey(requestedKey);
+
+            ReturnRequest saved = repository.save(existing);
+            auditTrailService.logRefundCallback(saved, previousStage, status);
+
+            if ("SUCCESS".equals(status)) {
+                recordMetricSafely(() -> meterRegistry.counter("capsule_refunds_processed_total", "outcome", "success").increment());
+            } else {
+                recordMetricSafely(() -> meterRegistry.counter("capsule_refunds_processed_total", "outcome", "failed").increment());
+            }
+
+            dispatchNotification(client -> client.sendNotification(
+                    saved.getId(),
+                    customerRecipient(saved),
+                    "STATUS_UPDATED",
+                    "EMAIL",
+                    Map.of(
+                            "stage", saved.getStage() != null ? saved.getStage().name() : "",
+                            "itemName", saved.getItemName() != null ? saved.getItemName() : "",
+                            "transactionId", input.getTransactionId() != null ? input.getTransactionId() : ""
+                    )
+            ));
+
+            return saved;
+        } finally {
+            stopTimerSafely(sample, "capsule_refund_processing_duration_seconds");
         }
-
-        ReturnStage previousStage = existing.getStage();
-        String status = input.getStatus() == null ? "" : input.getStatus().trim().toUpperCase(Locale.ROOT);
-
-        if ("SUCCESS".equals(status)) {
-            existing.setStage(ReturnStage.REFUNDED);
-            existing.setRefundStatus(RefundStatus.PAID);
-        } else if ("FAILED".equals(status)) {
-            existing.setRefundStatus(RefundStatus.FAILED);
-        } else {
-            throw new IllegalArgumentException("status must be SUCCESS or FAILED");
-        }
-
-        existing.setLastRefundCallbackIdempotencyKey(requestedKey);
-
-        ReturnRequest saved = repository.save(existing);
-        auditTrailService.logRefundCallback(saved, previousStage, status);
-
-        dispatchNotification(client -> client.sendNotification(
-                saved.getId(),
-                customerRecipient(saved),
-                "STATUS_UPDATED",
-                "EMAIL",
-                Map.of(
-                        "stage", saved.getStage() != null ? saved.getStage().name() : "",
-                        "itemName", saved.getItemName() != null ? saved.getItemName() : "",
-                        "transactionId", input.getTransactionId() != null ? input.getTransactionId() : ""
-                )
-        ));
-
-        return saved;
     }
 
     /** Build operations analytics payload from return records. */
     public Map<String, Object> getOperationsAnalytics() {
-        if (analyticsServiceClient != null && analyticsServiceClient.isPresent()) {
-            try {
-                Map<String, Object> remote = analyticsServiceClient.get().fetchDashboard();
-                if (remote != null && remote.get("kpis") != null) {
-                    return remote;
-                }
-            } catch (Exception ex) {
-                log.warn("Analytics service unavailable, computing locally: {}", ex.getMessage());
-            }
-        }
-
         return computeLocalOperationsAnalytics();
     }
 
@@ -374,10 +431,6 @@ public class ReturnRequestService {
         long approvedCount = rows.stream().filter(r -> r.getRefundStatus() == RefundStatus.APPROVED).count();
         long paidCount = rows.stream().filter(r -> r.getStage() == ReturnStage.REFUNDED || r.getRefundStatus() == RefundStatus.PAID).count();
         double totalAmount = rows.stream().mapToDouble(r -> r.getAmount() == null ? 0 : r.getAmount()).sum();
-        double recoveryValue = rows.stream()
-                .filter(r -> r.getDisposition() == Disposition.RESALE || r.getDisposition() == Disposition.REFURBISH)
-                .mapToDouble(r -> r.getAmount() == null ? 0 : r.getAmount())
-                .sum();
 
         double avgDays = rows.stream()
                 .map(ReturnRequest::getRequestedAt)

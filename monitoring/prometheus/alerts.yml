@@ -1,0 +1,300 @@
+﻿groups:
+  # =========================================================================
+  # Backend Service (return-refund-backend) Alerts
+  # =========================================================================
+  - name: backend-alerts
+    rules:
+      - alert: ServiceDown
+        expr: up{job="capsule-services", service="backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: backend
+        annotations:
+          summary: "Backend service is down"
+          description: "Backend instance {{ $labels.instance }} has been unreachable for more than 1 minute."
+
+      - alert: HighErrorRate
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5..", service="backend"}[5m])) / sum(rate(http_server_requests_seconds_count{service="backend"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: backend
+        annotations:
+          summary: "Backend elevated HTTP 5xx error rate (> 5%)"
+          description: "Backend 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: HighErrorRate
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5..", service="backend"}[5m])) / sum(rate(http_server_requests_seconds_count{service="backend"}[5m])) > 0.15
+        for: 5m
+        labels:
+          severity: critical
+          service: backend
+        annotations:
+          summary: "Backend critical HTTP 5xx error rate (> 15%)"
+          description: "Backend 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: HighLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="backend"}[5m]))) > 0.30
+        for: 5m
+        labels:
+          severity: warning
+          service: backend
+        annotations:
+          summary: "Backend p95 latency exceeds SLO target (> 300ms)"
+          description: "Backend p95 latency is {{ $value | humanizeDuration }} (SLO target < 300ms) for 5 minutes."
+
+      - alert: ErrorBudgetFastBurn
+        expr: (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..", service="backend"}[5m])) / sum(rate(http_server_requests_seconds_count{service="backend"}[5m])))) / 0.005 > 14
+        for: 5m
+        labels:
+          severity: critical
+          service: backend
+        annotations:
+          summary: "Backend error budget burning rapidly (fast burn > 14x)"
+          description: "Backend burn rate is {{ $value | humanize }}x over 5m, depleting 30-day budget in ~2 days."
+
+      - alert: ErrorBudgetSlowBurn
+        expr: (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..", service="backend"}[1h])) / sum(rate(http_server_requests_seconds_count{service="backend"}[1h])))) / 0.005 > 3
+        for: 1h
+        labels:
+          severity: warning
+          service: backend
+        annotations:
+          summary: "Backend error budget burning steadily (slow burn > 3x)"
+          description: "Backend burn rate is {{ $value | humanize }}x over 1 hour, threatening 30-day budget."
+
+      - alert: HighMemorySaturation
+        expr: sum(jvm_memory_used_bytes{service="backend", area="heap"}) / sum(jvm_memory_max_bytes{service="backend", area="heap"}) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          service: backend
+        annotations:
+          summary: "Backend high JVM heap memory usage (> 85%)"
+          description: "Backend JVM heap saturation is {{ $value | humanizePercentage }} for over 10 minutes."
+
+  # =========================================================================
+  # Notification Service Alerts
+  # =========================================================================
+  - name: notification-service-alerts
+    rules:
+      - alert: ServiceDown
+        expr: up{job="capsule-services", service="notification-service"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: notification-service
+        annotations:
+          summary: "Notification service is down"
+          description: "Notification service instance {{ $labels.instance }} has been unreachable for more than 1 minute."
+
+      - alert: HighErrorRate
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5..", service="notification-service"}[5m])) / sum(rate(http_server_requests_seconds_count{service="notification-service"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: notification-service
+        annotations:
+          summary: "Notification service elevated HTTP 5xx error rate (> 5%)"
+          description: "Notification service 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: HighErrorRate
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5..", service="notification-service"}[5m])) / sum(rate(http_server_requests_seconds_count{service="notification-service"}[5m])) > 0.15
+        for: 5m
+        labels:
+          severity: critical
+          service: notification-service
+        annotations:
+          summary: "Notification service critical HTTP 5xx error rate (> 15%)"
+          description: "Notification service 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: HighLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="notification-service"}[5m]))) > 0.25
+        for: 5m
+        labels:
+          severity: warning
+          service: notification-service
+        annotations:
+          summary: "Notification service p95 latency exceeds SLO target (> 250ms)"
+          description: "Notification service p95 latency is {{ $value | humanizeDuration }} (SLO target < 250ms) for 5 minutes."
+
+      - alert: ErrorBudgetFastBurn
+        expr: (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..", service="notification-service"}[5m])) / sum(rate(http_server_requests_seconds_count{service="notification-service"}[5m])))) / 0.005 > 14
+        for: 5m
+        labels:
+          severity: critical
+          service: notification-service
+        annotations:
+          summary: "Notification service error budget burning rapidly (fast burn > 14x)"
+          description: "Notification service burn rate is {{ $value | humanize }}x over 5m, depleting 30-day budget in ~2 days."
+
+      - alert: ErrorBudgetSlowBurn
+        expr: (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..", service="notification-service"}[1h])) / sum(rate(http_server_requests_seconds_count{service="notification-service"}[1h])))) / 0.005 > 3
+        for: 1h
+        labels:
+          severity: warning
+          service: notification-service
+        annotations:
+          summary: "Notification service error budget burning steadily (slow burn > 3x)"
+          description: "Notification service burn rate is {{ $value | humanize }}x over 1 hour, threatening 30-day budget."
+
+      - alert: HighMemorySaturation
+        expr: sum(jvm_memory_used_bytes{service="notification-service", area="heap"}) / sum(jvm_memory_max_bytes{service="notification-service", area="heap"}) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          service: notification-service
+        annotations:
+          summary: "Notification service high JVM heap memory usage (> 85%)"
+          description: "Notification service JVM heap saturation is {{ $value | humanizePercentage }} for over 10 minutes."
+
+  # =========================================================================
+  # Audit Service Alerts
+  # =========================================================================
+  - name: audit-service-alerts
+    rules:
+      - alert: ServiceDown
+        expr: up{job="capsule-services", service="audit-service"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: audit-service
+        annotations:
+          summary: "Audit service is down"
+          description: "Audit service instance {{ $labels.instance }} has been unreachable for more than 1 minute."
+
+      - alert: HighErrorRate
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5..", service="audit-service"}[5m])) / sum(rate(http_server_requests_seconds_count{service="audit-service"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: audit-service
+        annotations:
+          summary: "Audit service elevated HTTP 5xx error rate (> 5%)"
+          description: "Audit service 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: HighErrorRate
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5..", service="audit-service"}[5m])) / sum(rate(http_server_requests_seconds_count{service="audit-service"}[5m])) > 0.15
+        for: 5m
+        labels:
+          severity: critical
+          service: audit-service
+        annotations:
+          summary: "Audit service critical HTTP 5xx error rate (> 15%)"
+          description: "Audit service 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: HighLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="audit-service"}[5m]))) > 0.20
+        for: 5m
+        labels:
+          severity: warning
+          service: audit-service
+        annotations:
+          summary: "Audit service p95 latency exceeds SLO target (> 200ms)"
+          description: "Audit service p95 latency is {{ $value | humanizeDuration }} (SLO target < 200ms) for 5 minutes."
+
+      - alert: ErrorBudgetFastBurn
+        expr: (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..", service="audit-service"}[5m])) / sum(rate(http_server_requests_seconds_count{service="audit-service"}[5m])))) / 0.002 > 14
+        for: 5m
+        labels:
+          severity: critical
+          service: audit-service
+        annotations:
+          summary: "Audit service error budget burning rapidly (fast burn > 14x)"
+          description: "Audit service burn rate is {{ $value | humanize }}x over 5m, depleting 30-day budget in ~2 days."
+
+      - alert: ErrorBudgetSlowBurn
+        expr: (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..", service="audit-service"}[1h])) / sum(rate(http_server_requests_seconds_count{service="audit-service"}[1h])))) / 0.002 > 3
+        for: 1h
+        labels:
+          severity: warning
+          service: audit-service
+        annotations:
+          summary: "Audit service error budget burning steadily (slow burn > 3x)"
+          description: "Audit service burn rate is {{ $value | humanize }}x over 1 hour, threatening 30-day budget."
+
+      - alert: HighMemorySaturation
+        expr: sum(jvm_memory_used_bytes{service="audit-service", area="heap"}) / sum(jvm_memory_max_bytes{service="audit-service", area="heap"}) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          service: audit-service
+        annotations:
+          summary: "Audit service high JVM heap memory usage (> 85%)"
+          description: "Audit service JVM heap saturation is {{ $value | humanizePercentage }} for over 10 minutes."
+
+  # =========================================================================
+  # Feedback Service Alerts
+  # =========================================================================
+  - name: feedback-service-alerts
+    rules:
+      - alert: ServiceDown
+        expr: up{job="capsule-services", service="feedback-service"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: feedback-service
+        annotations:
+          summary: "Feedback service is down"
+          description: "Feedback service instance {{ $labels.instance }} has been unreachable for more than 1 minute."
+
+      - alert: HighErrorRate
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5..", service="feedback-service"}[5m])) / sum(rate(http_server_requests_seconds_count{service="feedback-service"}[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: feedback-service
+        annotations:
+          summary: "Feedback service elevated HTTP 5xx error rate (> 5%)"
+          description: "Feedback service 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: HighErrorRate
+        expr: sum(rate(http_server_requests_seconds_count{status=~"5..", service="feedback-service"}[5m])) / sum(rate(http_server_requests_seconds_count{service="feedback-service"}[5m])) > 0.15
+        for: 5m
+        labels:
+          severity: critical
+          service: feedback-service
+        annotations:
+          summary: "Feedback service critical HTTP 5xx error rate (> 15%)"
+          description: "Feedback service 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+
+      - alert: HighLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="feedback-service"}[5m]))) > 0.35
+        for: 5m
+        labels:
+          severity: warning
+          service: feedback-service
+        annotations:
+          summary: "Feedback service p95 latency exceeds SLO target (> 350ms)"
+          description: "Feedback service p95 latency is {{ $value | humanizeDuration }} (SLO target < 350ms) for 5 minutes."
+
+      - alert: ErrorBudgetFastBurn
+        expr: (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..", service="feedback-service"}[5m])) / sum(rate(http_server_requests_seconds_count{service="feedback-service"}[5m])))) / 0.010 > 14
+        for: 5m
+        labels:
+          severity: critical
+          service: feedback-service
+        annotations:
+          summary: "Feedback service error budget burning rapidly (fast burn > 14x)"
+          description: "Feedback service burn rate is {{ $value | humanize }}x over 5m, depleting 30-day budget in ~2 days."
+
+      - alert: ErrorBudgetSlowBurn
+        expr: (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..", service="feedback-service"}[1h])) / sum(rate(http_server_requests_seconds_count{service="feedback-service"}[1h])))) / 0.010 > 3
+        for: 1h
+        labels:
+          severity: warning
+          service: feedback-service
+        annotations:
+          summary: "Feedback service error budget burning steadily (slow burn > 3x)"
+          description: "Feedback service burn rate is {{ $value | humanize }}x over 1 hour, threatening 30-day budget."
+
+      - alert: HighMemorySaturation
+        expr: sum(jvm_memory_used_bytes{service="feedback-service", area="heap"}) / sum(jvm_memory_max_bytes{service="feedback-service", area="heap"}) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          service: feedback-service
+        annotations:
+          summary: "Feedback service high JVM heap memory usage (> 85%)"
+          description: "Feedback service JVM heap saturation is {{ $value | humanizePercentage }} for over 10 minutes."

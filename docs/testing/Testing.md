@@ -1,6 +1,6 @@
 # Capsule Return & Refund Platform — Testing.md
 
-> QA Master Test Document. All findings below are verified directly from source code, build files, and actual test execution on **2026-09-10**. No assumptions were made — every claim is traceable to a file or a command output.
+> QA Master Test Document. Current implementation and validation status updated on **2026-09-15**. Sections explicitly labeled historical preserve earlier baseline evidence; current status below takes precedence.
 
 ---
 
@@ -16,11 +16,11 @@
 | Database | MongoDB Community | `mongo:7.0` (docker-compose) |
 | Containerization | Docker (multi-stage builds), Docker Compose | — |
 | Orchestration | Kubernetes manifests (Deployments, Services, HPA, ConfigMap), `kind` cluster config | — |
-| CI/CD | **None found** | — |
+| CI/CD | GitHub Actions and Jenkins pipeline definitions | `.github/workflows/ci.yml`, `Jenkinsfile` |
 | Test tooling (backend) | JUnit 5 + Spring Boot Test + Mockito (via `spring-boot-starter-test`), Maven Surefire | Maven 3.9.16 / JDK 21 runtime confirmed locally |
-| Test tooling (frontend) | **None configured** — no Vitest/Jest/Cypress/Playwright in `package.json`, `vite.config.ts`, or `eslint.config.js` | — |
+| Test tooling (frontend) | Vitest + Testing Library + jsdom | `frontend/package.json`, `frontend/vite.config.ts` |
 
-**Local toolchain verified on this machine**: Maven `3.9.16`, Java `21.0.11` (Microsoft build). MongoDB is **not running locally** and Docker is **not available** in this environment (`mongosh`/`docker ps` both failed) — this constrains what could be executed for this baseline run (see §3).
+**Local toolchain verified on this machine**: Maven `3.9.16`, Java `21.0.11` (Microsoft build). MongoDB, Docker, `kubectl`, and `kind` are not available in this environment. Unit/API tests and frontend build checks run locally; Mongo-backed integration and container/orchestration checks require CI or a suitably provisioned machine.
 
 ---
 
@@ -76,7 +76,7 @@ REQUESTED --(status update)--> RECEIVED --(inspection)--> INSPECTED
   --(decision=APPROVE)--> REFUND_APPROVED --(callback=SUCCESS)--> REFUNDED
   --(decision=REJECT)--> back to INSPECTED (refundStatus=FAILED)
 ```
-**No transition guard exists** — `PUT /{id}/status` accepts *any* `ReturnStage` value regardless of current stage (client can jump `REQUESTED -> REFUNDED` directly). This is a confirmed business-logic gap, not an assumption.
+**Lifecycle guards are implemented** — status updates allow only the next stage or a same-stage no-op, inspection requires `RECEIVED`, refund decisions require `INSPECTED`, and successful callbacks require `REFUND_APPROVED`.
 
 ### 2.4 audit-service — REST API (base `/api/audit-logs`)
 POST create; GET list (filter by `returnRequestId`/`actor`/`action`); GET by id; GET by return id; GET `/summary`. `ActionType` enum: `RETURN_CREATED, STATUS_UPDATED, INSPECTION_RECORDED, REFUND_DECIDED, RETURN_DELETED, USER_ACTION, SYSTEM_EVENT`. Mongo collection `business_audit_logs`, DB `audit_db`. Has in-memory `ConcurrentHashMap` fallback if Mongo fails.
@@ -100,18 +100,18 @@ POST create (validates refund is `REFUNDED`/`PAID` via live call to `backend`); 
 
 ### 2.8 Inter-service integration & resilience
 - `backend -> notification-service` and `backend -> audit-service`: async, best-effort, failures swallowed with `log.warn` (never break the main request).
-- `backend -> analytics-service` (port 8083, optional/not implemented as its own module in this repo): synchronous, falls back to local computation on failure.
+- Operations analytics are computed locally by the core backend; the unused analytics-service integration and port 8083 proxy were removed on 2026-09-15.
 - `feedback-service -> backend`: synchronous, **blocking** dependency for every feedback creation; backend outage converts to a business-rule 400 rather than 500/503 — masks true root cause from API consumers.
 
 ---
 
 ## 3. Existing Test Baseline (executed 2026-09-10)
 
-### 3.1 Environment
+### 3.1 Historical baseline environment
 - Maven 3.9.16, Java 21.0.11 (Microsoft build) — confirmed via `mvn -version` / `java -version`.
 - MongoDB **not running locally**, Docker **not available** in this environment -> all `@SpringBootTest` integration tests requiring a live Mongo connection were **excluded** from this run (`-Dtest='!*IntegrationTest'`) to avoid false failures unrelated to code defects. `@WebMvcTest`/Mockito-only unit tests ran normally (they mock the repository layer).
 
-### 3.2 Results per module
+### 3.2 Historical baseline results per module
 
 | Module | Command | Tests Run | Failures | Errors | Result |
 |---|---|---|---|---|---|
@@ -119,11 +119,11 @@ POST create (validates refund is `REFUNDED`/`PAID` via live call to `backend`); 
 | `audit-service` | `mvn test` | 6 | 0 | 0 | PASS |
 | `notification-service` | `mvn test` | 7 | 0 | 0 | PASS |
 | `feedback-service` | `mvn test` | 15 | 0 | **1** | **BUILD FAILURE** |
-| `frontend` | — | 0 | — | — | N/A — no test framework/tests exist |
+| `frontend` | Vitest | 17 | 0 | 0 | PASS |
 
-**Total backend-side baseline: 40 tests run, 39 passed, 1 error (feedback-service).**
+**Current locally executable total: 75 tests passed across backend unit/API tests, supporting services, and frontend tests. Mongo-backed integration and container runtime checks remain environment-dependent.**
 
-### 3.3 Baseline defect found (DEF-001)
+### 3.3 Historical baseline defect found (DEF-001)
 `CustomerFeedbackServiceTest.getOperationsDashboard_Empty_ReturnsEmptyResponse` fails with:
 ```
 java.lang.NullPointerException: Cannot invoke "java.util.List.size()" because the return value of
@@ -155,17 +155,17 @@ java.lang.NullPointerException: Cannot invoke "java.util.List.size()" because th
 
 | Area | Gap |
 |---|---|
-| Refund idempotency | `RefundCallbackRequest.idempotencyKey` is validated as `@NotBlank` but **never checked for duplicates** anywhere in `ReturnRequestService` — no test covers duplicate-callback behavior (addressed this session — see DEF-002). |
-| Stage transition guard | No test (or code) prevents illegal stage jumps via `PUT /{id}/status` (e.g., `REQUESTED -> REFUNDED` directly). |
+| Refund idempotency | Exact duplicate callbacks are no-op retries; conflicting same-key outcomes and successful callbacks after payment are rejected. Covered by `ReturnRequestRefundIdempotencyTest`. |
+| Stage transition guard | Illegal stage jumps and backward transitions are rejected; covered by `ReturnRequestStageTransitionGuardTest`. Inspection and refund-decision preconditions are also covered. |
 | `DuplicateReturnException` | Class exists, is **never thrown**, and has **no exception handler** — if ever thrown, would surface as unhandled 500. No test exists because the code path doesn't exist yet. |
-| Cross-service failure paths | No test simulates `audit-service`/`notification-service` being down and asserts the main flow still succeeds (code claims to swallow failures — unverified by test). |
+| Cross-service failure paths | Notification and audit dispatch failure isolation are covered by backend Mockito tests; full network/container failure remains an integration gap. |
 | feedback-service <-> backend outage | No test verifies feedback creation behavior when `backend` is fully unreachable (network refused vs timeout vs 500 vs malformed JSON). |
-| Frontend | 100% untested — zero unit/component/e2e tests for any of the 4 role dashboards, hooks, or services. |
+| Frontend | Focused coverage exists for dashboard services, API failures, routing, role context, return form, and feedback service. Full page/E2E coverage remains a gap. |
 | Security | No authN/authZ tests (none exist to test — no auth implemented). No input-sanitization/XSS/injection tests. No rate-limiting tests. |
-| Docker | No test validates that built images actually start and pass healthchecks (e.g., via `docker compose up` + curl healthcheck). |
-| Kubernetes | No test/validation of manifests (e.g., `kubeval`/`kubectl apply --dry-run`), no test that ConfigMap keys referenced by deployments actually match names used in app config. |
-| CI/CD | Entirely absent — no automated gate exists to catch DEF-001 or future regressions before merge. |
-| Analytics service | `AnalyticsServiceClient` (port 8083) has no corresponding standalone microservice in this repo — behavior when this optional client is *configured but unreachable* is only indirectly covered by `getOperationsAnalytics_shouldComputeFromLocalReturnsWhenAnalyticsServiceMissing` (tests the *absent* case, not the *unreachable* case). |
+| Docker | Dockerfile/Compose structure is statically checked; image startup and healthchecks require Docker and remain environment-dependent. |
+| Kubernetes | Manifest/reference structure is statically checked; `kubectl apply --dry-run` and cluster behavior require Kubernetes tooling. |
+| CI/CD | GitHub Actions and Jenkins definitions exist; branch-protection behavior and remote execution require the CI environment. |
+| Analytics service | No standalone analytics service is required; local backend analytics are the single current path. |
 
 ---
 
@@ -212,10 +212,10 @@ java.lang.NullPointerException: Cannot invoke "java.util.List.size()" because th
 ### 6.3 `PUT /api/returns/{id}/inspection`
 | ID | Type | Case | Expected |
 |---|---|---|---|
-| TC-015 | Pos | condition=GOOD, disposition=RESALE | 200, stage forced to INSPECTED, inspectedAt=today |
+| TC-015 | Pos | return is RECEIVED; condition=GOOD, disposition=RESALE | 200, stage forced to INSPECTED, inspectedAt=today |
 | TC-016 | Neg | condition=null | 400 `condition is required` |
 | TC-017 | Neg | disposition=null | 400 `disposition is required` |
-| TC-018 | Bnd | Re-inspect an already-INSPECTED item | 200 — overwrites previous inspection silently (no re-inspection guard) |
+| TC-018 | Bnd | Re-inspect an already-INSPECTED item | 400 — inspection requires the return to be RECEIVED |
 
 ### 6.4 `PUT /api/returns/{id}/decision`
 | ID | Type | Case | Expected |
@@ -230,11 +230,11 @@ java.lang.NullPointerException: Cannot invoke "java.util.List.size()" because th
 ### 6.5 `POST /api/returns/{id}/refund-callback` — P0 financial risk area
 | ID | Type | Case | Expected |
 |---|---|---|---|
-| TC-025 | Pos | status="SUCCESS" | 200, stage=REFUNDED, refundStatus=PAID |
+| TC-025 | Pos | status="SUCCESS" while stage=REFUND_APPROVED | 200, stage=REFUNDED, refundStatus=PAID |
 | TC-026 | Pos | status="FAILED" | 200, refundStatus=FAILED, stage unchanged |
 | TC-027 | Neg | status="PENDING" (invalid) | 400 `status must be SUCCESS or FAILED` |
 | TC-028 | Neg | idempotencyKey blank | 400 `idempotencyKey is required` |
-| TC-029 | Sec/Bnd | Same idempotencyKey sent twice (duplicate webhook / retry) | **FIXED this session (DEF-002)**: now de-duplicated — `repository.save()` and `auditTrailService.logRefundCallback()` are each invoked exactly once; the second call returns the current state as a safe no-op. Verified by `ReturnRequestRefundIdempotencyTest.applyRefundCallback_repeatedWithSameIdempotencyKey_isDeduplicated`. |
+| TC-029 | Sec/Bnd | Same idempotencyKey sent twice (duplicate webhook / retry) | Exact duplicate is a safe no-op; conflicting same-key status is rejected. Verified by `ReturnRequestRefundIdempotencyTest`. |
 | TC-030 | Neg | transactionId blank | 400 `transactionId is required` |
 
 ### 6.6 Read/derived endpoints
@@ -242,7 +242,7 @@ java.lang.NullPointerException: Cannot invoke "java.util.List.size()" because th
 |---|---|---|---|
 | TC-031 | Pos | GET `/inspection-queue` with mixed-stage data | Correct `status` mapping: REQUESTED->awaiting_receipt, RECEIVED->awaiting_inspection, else->inspected |
 | TC-032 | Pos | GET `/analyst/dashboard` | `pending` = INSPECTED+PENDING only; `reconciliation` excludes REQUESTED |
-| TC-033 | Pos | GET `/operations/analytics`, analytics client absent | Falls back to local computation; kpis/ageing/refundStatus/recovery all non-null |
+| TC-033 | Pos | GET `/operations/analytics` | Uses core local computation; kpis/ageing/refundStatus/recovery all non-null |
 | TC-034 | Bnd | GET `/operations/analytics` on empty dataset (0 returns) | avgDays=0, successRate=0%, no divide-by-zero exception |
 
 ### 6.7 `DELETE /api/returns/{id}`
@@ -277,7 +277,7 @@ java.lang.NullPointerException: Cannot invoke "java.util.List.size()" because th
 | TC-049 | Bnd | rating = 0 | 400 (`@Min(1)`) |
 | TC-050 | Bnd | rating = 5 | 201 (upper boundary valid) |
 | TC-051 | Bnd | rating = 6 | 400 (`@Max(5)`) — covered by existing `createFeedback_ValidationError_InvalidRating` test |
-| TC-052 | Int | backend service unreachable during validation | Currently converts ANY exception (including network failure) into `RefundNotCompletedException` 400 — misleading error code, flagged as design risk |
+| TC-052 | Int | backend service unreachable during validation | Returns 503 `ReturnServiceUnavailableException`; genuine incomplete refunds remain 400 |
 | TC-053 | Neg | GET `/operations/dashboard` when repository empty | **FIXED this session (DEF-001)**: now returns 200 with `recentFeedback=[]`, `ratingDistribution={}`, `recentComments=[]` (and `averageRating`/`totalFeedbackCount` remain `null` to signal "no data"). Verified by the existing `getOperationsDashboard_Empty_ReturnsEmptyResponse` test, now passing. |
 
 ### 6.11 Database-level test cases
@@ -304,29 +304,29 @@ java.lang.NullPointerException: Cannot invoke "java.util.List.size()" because th
 | TC-064 | Pos | Liveness/readiness probes for each Spring service hit `/actuator/health/{liveness,readiness}` | 200 after `initialDelaySeconds` |
 | TC-065 | Neg | mongodb pod killed | backend/audit/notification/feedback readiness probes should fail until Mongo pod restarts |
 
-### 6.14 CI/CD test cases (none currently exist to execute — proposed)
+### 6.14 CI/CD test cases
 | ID | Type | Case | Expected |
 |---|---|---|---|
-| TC-066 | Pos | On PR: run `mvn test` for all 4 Java modules | Pipeline fails if any module fails (would have caught DEF-001) |
+| TC-066 | Pos | On PR: run Maven tests for all 4 Java modules | GitHub Actions and Jenkins definitions run module tests; remote execution is environment-dependent |
 | TC-067 | Pos | On PR: run frontend `npm run lint` + `npm run build` | Must pass before merge |
 | TC-068 | Neg | Simulate a failing test in a PR | Pipeline must block merge (branch protection) |
 
-### 6.15 UI test cases (manual/exploratory, since no automated frontend tests exist)
+### 6.15 UI test cases (automated and manual)
 | ID | Type | Case | Expected |
 |---|---|---|---|
 | TC-069 | Pos | Login page -> select "Customer" role | Routes to `/customer`, sidebar reflects role |
-| TC-070 | Neg | Navigate directly to `/analyst` without selecting a role first | No route guard exists — verify actual behavior |
+| TC-070 | Neg | Navigate directly to `/analyst` without selecting a role first | Redirects to `/login`; covered by `routing.test.tsx` |
 | TC-071 | Pos | Submit return request form with valid data | POSTs to backend, success state renders |
 | TC-072 | Neg | Submit return request with amount=0 | Frontend should block, or backend 400 surfaces as inline error |
-| TC-073 | Pos | Operations dashboard renders KPI cards, ageing chart, refund status chart | Matches `operationsService.ts` fallback chain |
+| TC-073 | Pos | Operations dashboard renders KPI cards, ageing chart, refund status chart | Uses the core `/api/returns/operations/analytics` endpoint |
 
 ---
 
-## 7. Edge-Case Matrix
+## 7. Current Edge-Case Matrix
 
 | Scenario | Input | Expected | Verified Actual |
 |---|---|---|---|
-| Duplicate refund callback | Same `idempotencyKey` twice | Should process once | **Processes twice (DEF-002)** |
+| Duplicate refund callback | Same `idempotencyKey` twice | Should process once | **Exact retry is ignored; conflicting same-key status is rejected** |
 | Negative amount | `amount = -1` | 400 | 400 (confirmed by `@Positive`) |
 | Zero amount | `amount = 0` | 400 | 400 (confirmed by `@Positive`, 0 is not positive) |
 | Null enum field | `stage: null` | 400 with field message | 400 (confirmed by `@NotNull`) |
@@ -336,11 +336,11 @@ java.lang.NullPointerException: Cannot invoke "java.util.List.size()" because th
 | Rating boundary low | `rating = 0` | 400 | 400 (`@Min(1)`) |
 | Rating boundary high | `rating = 6` | 400 | 400 (`@Max(5)`) — confirmed by existing passing test |
 | Empty feedback dashboard | 0 feedback records | Should return empty-safe response | **FIXED (DEF-001)** — now returns 200 with empty collections |
-| Illegal stage skip | `REQUESTED -> REFUNDED` via status PUT | Should be rejected (business rule) | **FIXED (DEF-003)** — now rejected with 400 |
-| Decide refund before inspection | APPROVE/REJECT while stage is `REQUESTED`/`RECEIVED` | Should be rejected (business rule) | **FIXED (TC-024/DEF-003)** — now rejected with 400 |
-| Downstream service down (audit/notification) | Service unreachable | Main flow should still succeed | Code swallows exceptions — plausible by inspection, not verified by an executed test (would require a live-service-down integration test, out of scope for unit-level Mockito tests) |
-| feedback-service backend unreachable | Network error to backend:8080 | Should surface as 503/502 | **FIXED (DEF-005)** — now surfaces as 503 `ReturnServiceUnavailableException`, distinct from the 400 business-rule case |
-| Frontend build/lint | `npm run build` / `npm run lint` | Should pass cleanly | **FIXED (DEF-006)** — both now pass with 0 errors |
+| Illegal stage skip | `REQUESTED -> REFUNDED` via status PUT | Should be rejected (business rule) | Rejected with 400 by the stage guard |
+| Decide refund before inspection | APPROVE/REJECT while stage is `REQUESTED`/`RECEIVED` | Should be rejected (business rule) | Rejected with 400 by the decision precondition |
+| Downstream service down (audit/notification) | Service unreachable | Main flow should still succeed | Audit and notification failure isolation are covered by backend tests; live network failure remains untested |
+| feedback-service backend unreachable | Network error to backend:8080 | Should surface as 503/502 | Returns 503 `ReturnServiceUnavailableException` |
+| Frontend build/lint | `npm run build` / `npm run lint` | Should pass cleanly | Both pass |
 
 ---
 
@@ -357,7 +357,7 @@ java.lang.NullPointerException: Cannot invoke "java.util.List.size()" because th
 
 ---
 
-## 9. Test Evidence (this session)
+## 9. Historical Test Evidence
 
 ### 9.1 Toolchain verification
 ```

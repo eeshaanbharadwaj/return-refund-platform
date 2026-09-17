@@ -10,12 +10,18 @@ import com.capsule.feedback.exception.RefundNotCompletedException;
 import com.capsule.feedback.exception.ReturnServiceUnavailableException;
 import com.capsule.feedback.model.CustomerFeedback;
 import com.capsule.feedback.repository.CustomerFeedbackRepository;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.springframework.dao.DuplicateKeyException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
@@ -25,11 +31,41 @@ public class CustomerFeedbackService {
 
     private final CustomerFeedbackRepository repository;
     private final ReturnServiceClient returnServiceClient;
+    private final MeterRegistry meterRegistry;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public CustomerFeedbackService(CustomerFeedbackRepository repository,
+                                   ReturnServiceClient returnServiceClient,
+                                   MeterRegistry meterRegistry) {
+        this.repository = repository;
+        this.returnServiceClient = returnServiceClient;
+        this.meterRegistry = meterRegistry != null ? meterRegistry : new SimpleMeterRegistry();
+    }
 
     public CustomerFeedbackService(CustomerFeedbackRepository repository,
                                    ReturnServiceClient returnServiceClient) {
-        this.repository = repository;
-        this.returnServiceClient = returnServiceClient;
+        this(repository, returnServiceClient, new SimpleMeterRegistry());
+    }
+
+    /**
+     * Safe metric recording helper — a metrics failure must never break the business request.
+     */
+    private void recordMetricSafely(Runnable runnable) {
+        try {
+            runnable.run();
+        } catch (Exception ex) {
+            log.warn("Failed to record metric: {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * Maps a 1–5 star rating to a labelled bucket for the Prometheus counter tag.
+     * Buckets: "1-2" (negative), "3" (neutral), "4-5" (positive).
+     */
+    private String toRatingBucket(int rating) {
+        if (rating <= 2) return "1-2";
+        if (rating == 3) return "3";
+        return "4-5";
     }
 
     /**
@@ -60,9 +96,18 @@ public class CustomerFeedbackService {
             request.getCustomerEmail() : "customer+" + request.getOrderId() + "@capsule.local");
         feedback.setSubmittedAt(LocalDateTime.now());
 
-        CustomerFeedback saved = repository.save(feedback);
+        CustomerFeedback saved;
+        try {
+            saved = repository.save(feedback);
+        } catch (DuplicateKeyException ex) {
+            throw new DuplicateFeedbackException(request.getReturnRequestId());
+        }
         log.info("Feedback created for return request: {}", request.getReturnRequestId());
-        
+
+        String ratingBucket = toRatingBucket(saved.getRating());
+        recordMetricSafely(() -> meterRegistry.counter("capsule_feedback_submitted_total",
+                "rating_bucket", ratingBucket).increment());
+
         return toResponse(saved);
     }
 

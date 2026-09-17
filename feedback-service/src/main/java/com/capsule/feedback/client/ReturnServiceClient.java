@@ -1,6 +1,8 @@
 package com.capsule.feedback.client;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpMethod;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
@@ -34,7 +36,13 @@ public class ReturnServiceClient {
     public Map<String, Object> getReturnRequest(String returnRequestId) {
         try {
             String url = returnServiceUrl + "/api/returns/" + returnRequestId;
-            return restTemplate.getForObject(url, Map.class);
+                return restTemplate.exchange(
+                    url,
+                    HttpMethod.GET,
+                    null,
+                    new ParameterizedTypeReference<Map<String, Object>>() {
+                    }
+                ).getBody();
         } catch (Exception e) {
             throw new RuntimeException("Failed to fetch return request from backend service", e);
         }

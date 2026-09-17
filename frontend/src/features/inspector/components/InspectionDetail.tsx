@@ -53,7 +53,7 @@ export function InspectionDetail({
 
   const handleSave = () => {
     if (!condition || !disposition) return
-    onSave({ id: item.id, condition, disposition })
+    onSave({ id: item.id, status: item.status, condition, disposition })
   }
 
   return (

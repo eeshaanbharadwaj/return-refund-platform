@@ -33,44 +33,45 @@ REQUESTED ──► RECEIVED ──► INSPECTED ──► REFUND_APPROVED ─�
 
 The platform runs as a microservices architecture composed of four Spring Boot services, a React frontend served via Nginx in containers, a multi-tenant MongoDB 7 instance, and a Dockerized Prometheus + Grafana observability layer.
 
-```mermaid
-flowchart TB
-    subgraph CLIENT["Client Layer"]
-        UI["React SPA (Vite / Nginx)<br/>Customer · Inspector · Analyst · Operations<br/>Host :3002 | Dev :5173"]
-    end
-
-    subgraph SERVICES["Application Microservices (Spring Boot 3.3)"]
-        BE["Backend API (:8090 / :8080)<br/>Returns, Inspection, Decisioning, Analytics"]
-        NT["Notification Service (:8081)<br/>Simulated Multi-Channel Alerts"]
-        AU["Audit Service (:8082)<br/>Compliance Event Logging"]
-        FB["Feedback Service (:8084)<br/>Post-Refund Ratings & Comments"]
-    end
-
-    subgraph STORAGE["Persistence Layer"]
-        M[("MongoDB 7.0 (:27017)<br/>4 Independent Databases")]
-    end
-
-    subgraph MONITORING["Observability Stack"]
-        PR["Prometheus (:9091)<br/>Scraping /actuator/prometheus (15s)"]
-        GR["Grafana (:3001)<br/>5 Provisioned Dashboards + Alerts"]
-    end
-
-    UI -->|HTTP / REST| BE
-    UI -->|HTTP / REST| FB
-    BE -->|HTTP POST| NT
-    BE -->|HTTP POST| AU
-    FB -->|Validate Stage| BE
-
-    BE --> M
-    NT --> M
-    AU --> M
-    FB --> M
-
-    PR -.->|Scrape metrics| BE
-    PR -.->|Scrape metrics| NT
-    PR -.->|Scrape metrics| AU
-    PR -.->|Scrape metrics| FB
-    GR -->|PromQL| PR
+```text
+                         ┌────────────────────────────────────────────────────────┐
+                         │                 React Frontend (SPA)                   │
+                         │      Customer · Inspector · Analyst · Operations       │
+                         │           Port: 3002 (Docker) / 5173 (Dev)             │
+                         └───────────────────────────┬────────────────────────────┘
+                                                     │ HTTP / REST
+                                    ┌────────────────┴────────────────┐
+                                    │                                 │
+                                    ▼                                 ▼
+                    ┌───────────────────────────────┐ ┌───────────────────────────────┐
+                    │       Core Backend API        │ │       Feedback Service        │
+                    │ Returns, Inspection, Decision │◄┼─(Validates refund completed)──┤
+                    │   Port: 8090 / 8080 (Local)   │ │          Port: 8084           │
+                    └───────┬───────────────┬───────┘ └───────────────┬───────────────┘
+                            │ HTTP POST     │ HTTP POST               │
+                            ▼               ▼                         │
+            ┌─────────────────────────┐   ┌─────────────────────────┐ │
+            │  Notification Service   │   │      Audit Service      │ │
+            │ Simulated Multi-Channel │   │ Central Compliance Log  │ │
+            │       Port: 8081        │   │       Port: 8082        │ │
+            └───────────────┬─────────┘   └───────────┬─────────────┘ │
+                            │                         │               │
+                            ▼                         ▼               ▼
+   ═══════════════════════════════════════════════════════════════════════════════════════════════════
+                                          PERSISTENCE LAYER
+                                MongoDB Community Edition 7.0 (:27017)
+                [ return_refund_db ]  [ notification_db ]  [ audit_db ]  [ capsule_feedback ]
+   ═══════════════════════════════════════════════════════════════════════════════════════════════════
+                                                   :
+                                                   : scrapes /actuator/prometheus (15s)
+                                                   ▼
+   ────────────────────────────────────── OBSERVABILITY LAYER ────────────────────────────────────────
+       ┌──────────────────────────────────────────────┐        ┌────────────────────────────────────┐
+       │             Prometheus (:9091)               │ PromQL │          Grafana (:3001)           │
+       │ Scrapes Backend, Notify, Audit, and Feedback ├───────►│  5 Golden-Signal & SLI Dashboards  │
+       │ Evaluates 28 Service & Error Budget Alerts   │        │  30-Day Error Budget Remaining     │
+       └──────────────────────────────────────────────┘        └────────────────────────────────────┘
+   ───────────────────────────────────────────────────────────────────────────────────────────────────
 ```
 
 ### Component Breakdown

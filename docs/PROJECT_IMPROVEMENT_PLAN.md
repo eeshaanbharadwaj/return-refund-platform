@@ -71,6 +71,12 @@ Status values: `Pending` -> `In Progress` -> `Completed`.
 | IMP-019 | Define a mock-only AI refund analyst assistant contract that recommends but never changes refund state. | Backend API, analyst frontend, audit model | Pending |
 | IMP-020 | Implement and test the approved AI assistant after the preceding reliability work is complete. | New AI service/API and analyst UI | Pending |
 
+### Priority 5: Observability & Monitoring
+
+| ID | Task | Evidence / affected area | Status |
+|---|---|---|---|
+| IMP-021 | Implement full Docker-based monitoring stack: Prometheus scraping, Grafana dashboards (golden signals + custom SLIs per service), custom business metrics via Micrometer (return/refund/notification/audit/feedback counters and timers), SLO/SLI definitions with error budgets, alerting rules (ServiceDown, HighErrorRate, HighLatency, ErrorBudgetBurn, HighMemorySaturation), and health check standardization. | `docker-compose.yml`, `monitoring/`, `docs/observability/SLO-SLI.md`, `docs/demo/demo-Docker-Monitoring.md`, all 4 service `*Service.java` files, `application.properties` | Completed |
+
 ## Validation Record
 
 - Repository-wide analysis completed: 2026-09-15.

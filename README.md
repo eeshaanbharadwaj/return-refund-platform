@@ -65,6 +65,9 @@ CI runs on GitHub Actions (Java unit/integration tests, frontend lint/test/build
 ├── notification-service/
 ├── audit-service/
 ├── feedback-service/
+├── monitoring/             # Prometheus + Grafana provisioning
+│   ├── prometheus/         # prometheus.yml, alerts.yml
+│   └── grafana/            # dashboards, datasource, provider
 ├── k8s/                    # Kind + Kubernetes manifests
 ├── docs/                   # Requirements, architecture, testing
 ├── docker-compose.yml
@@ -90,13 +93,15 @@ docker compose up --build
 
 | Service | URL |
 |---|---|
-| UI | http://localhost:3000 |
-| Backend API | http://localhost:8080 |
-| Swagger (backend) | http://localhost:8080/swagger-ui.html |
-| Health | http://localhost:8080/actuator/health |
+| UI | http://localhost:3002 |
+| Backend API | http://localhost:8090 |
+| Swagger (backend) | http://localhost:8090/swagger-ui.html |
+| Health | http://localhost:8090/actuator/health |
 | Notification | http://localhost:8081 |
 | Audit | http://localhost:8082 |
 | Feedback | http://localhost:8084 |
+| Prometheus | http://localhost:9091 |
+| Grafana | http://localhost:3001 (admin/admin) |
 
 Sign in by choosing a role. There is no real authentication.
 
@@ -187,5 +192,7 @@ Postman collection: `docs/testing/Return_Refund_Microservices.postman_collection
 - [Documentation index](docs/README.md)
 - [Microservices](docs/architecture/microservices.md)
 - [Docker and Kubernetes](docs/devops/docker-k8s-roadmap.md)
+- [Docker Monitoring demo](docs/demo/demo-Docker-Monitoring.md)
+- [SLO/SLI definitions & error budgets](docs/observability/SLO-SLI.md)
 - [Testing](docs/testing/Testing.md)
 - [Feedback integration](docs/integrations/FEEDBACK_SERVICE_INTEGRATION.md)

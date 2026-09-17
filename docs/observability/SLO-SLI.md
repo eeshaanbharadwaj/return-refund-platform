@@ -12,6 +12,13 @@ The targets defined here follow standard Site Reliability Engineering (SRE) prac
 * **Error Budget:** Calculated as `100% - SLO Target`. For example, a 99.5% availability target grants a 0.5% monthly error budget.
 * **Visual Dashboards:** All indicators map directly to Grafana dashboards provisioned in `monitoring/grafana/dashboards/`.
 
+### Health Triad: Liveness vs. Readiness vs. SLO-Based Health
+
+A robust reliability architecture differentiates three distinct tiers of system health:
+1. **Liveness (`/actuator/health/liveness`):** Answers *"Is the application process alive?"* If liveness fails (e.g., deadlocked thread pool, internal unrecoverable state), the container runtime or orchestrator intervenes to restart the container.
+2. **Readiness (`/actuator/health/readiness`):** Answers *"Can the service currently accept and serve incoming traffic?"* A service may be running but temporarily unready (e.g., during boot warmup, database reconnection, or transient dependency recovery). Failing readiness temporarily detaches the instance from load-balancer routing without killing the process.
+3. **SLO-Based Health (SLIs & Error Budget Burn):** Answers *"Is the service fulfilling its user-facing performance and reliability promises over time?"* A microservice can be both live and ready (passing binary health probes) while still failing user expectations due to elevated latency, intermittent 5xx spikes, or slow payment processing. SLO-based health evaluates continuous metrics against service level objectives over statistical windows to detect subtle degradation and trigger engineering action before catastrophic outages occur.
+
 ---
 
 ## 1. Backend Service (`return-refund-backend`)

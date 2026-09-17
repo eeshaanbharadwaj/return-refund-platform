@@ -1,14 +1,12 @@
 // Jenkins Pipeline for CAP-19 Return & Refund Platform
-// Mirrors the existing .github/workflows/ci.yml behavior:
+// Pipeline stages:
 //   - 4 Java modules unit tested (backend excludes *IntegrationTest)
 //   - Backend integration tests run against a live MongoDB 7.0 container
 //   - Frontend: npm ci, test, lint, build
 //   - Surefire reports archived for every module, even on failure
 //   - Docker images built (tagged with commit SHA) after tests pass
-//
-// This pipeline does NOT push images or deploy to Kubernetes yet.
-// Image push (Step 8) and Kubernetes deployment (Step 9-10) will be added
-// as separate, explicitly approved stages per docs/Jenkins_Implementation_Plan.md.
+//   - Images pushed to Nexus registry (main branch only)
+//   - Kubernetes deployment via kubectl apply to k8s/ and k8s/monitoring/ (main branch only)
 
 pipeline {
     agent any
@@ -185,6 +183,67 @@ pipeline {
                             """
                         }
                         sh 'docker logout ${NEXUS_REGISTRY}'
+                    }
+                }
+            }
+        }
+
+        stage('Deploy to Kubernetes') {
+            when {
+                expression {
+                    def branchRef = env.GIT_BRANCH ?: ''
+                    return branchRef.endsWith('main')
+                }
+            }
+            steps {
+                script {
+                    // Map service name -> deployment manifest filename
+                    // The manifest filenames don't follow a uniform pattern, so we map explicitly
+                    def deploymentFiles = [
+                        'backend':              'backend-deployment.yaml',
+                        'audit-service':        'audit-deployment.yaml',
+                        'notification-service':  'notification-deployment.yaml',
+                        'feedback-service':      'feedback-deployment.yaml',
+                        'frontend':             'frontend-deployment.yaml'
+                    ]
+
+                    // Update deployment manifests to reference the just-pushed image tags
+                    for (entry in deploymentFiles) {
+                        def svc = entry.key
+                        def file = entry.value
+                        def fullImage = "${env.NEXUS_REGISTRY}/${IMAGE_NAMESPACE}/${svc}:${env.GIT_SHORT_SHA}"
+                        sh """
+                            sed -i 's|image:.*${svc}.*|image: ${fullImage}|' k8s/deployments/${file}
+                        """
+                    }
+
+                    withCredentials([file(credentialsId: 'kubeconfig-credentials', variable: 'KUBECONFIG')]) {
+                        // Apply base application manifests
+                        sh '''
+                            echo "Deploying base application manifests..."
+                            kubectl apply -f k8s/secrets/
+                            kubectl apply -f k8s/configmaps/
+                            kubectl apply -f k8s/deployments/
+                            kubectl apply -f k8s/services/
+                            kubectl apply -f k8s/hpa/
+                        '''
+
+                        // Apply monitoring stack manifests
+                        sh '''
+                            echo "Deploying monitoring stack..."
+                            kubectl apply -f k8s/monitoring/
+                        '''
+
+                        // Verify rollout status for each deployment
+                        // Names match the metadata.name in each deployment manifest
+                        sh '''
+                            echo "Verifying deployment rollouts..."
+                            kubectl rollout status deployment/backend --timeout=120s
+                            kubectl rollout status deployment/frontend --timeout=120s
+                            kubectl rollout status deployment/audit-service --timeout=120s
+                            kubectl rollout status deployment/notification-service --timeout=120s
+                            kubectl rollout status deployment/feedback-service --timeout=120s
+                        '''
                     }
                 }
             }

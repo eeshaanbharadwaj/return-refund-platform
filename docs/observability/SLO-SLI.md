@@ -1,4 +1,4 @@
-﻿# Capsule Service Level Objectives (SLOs) & Service Level Indicators (SLIs)
+# Capsule Service Level Objectives (SLOs) & Service Level Indicators (SLIs)
 
 This document establishes the Service Level Indicators (SLIs) and Service Level Objectives (SLOs) for the core microservices in the Capsule platform. 
 
@@ -67,7 +67,69 @@ The feedback service handles customer ratings and feedback submissions following
 
 ---
 
-## 5. Overview Cross-Reference
+## 5. Error Budget & Burn Rate Alerting
+
+An **Error Budget** quantifies the allowable unreliability of a service over a given measurement window (30 days). It balances reliability with engineering velocity by providing a clear threshold for when reliability issues must preempt feature work.
+
+### 5.1 Error Budget Formula
+
+$$\text{Error Budget} = 1 - \text{SLO Target}$$
+
+For a **99.5%** Availability SLO over a 30-day rolling window:
+$$\text{Error Budget} = 1 - 0.995 = 0.005 \quad (0.5\% \text{ of all requests or time})$$
+
+### 5.2 Burn Rate PromQL per Service
+
+The **burn rate** measures how fast the service is consuming its error budget relative to the acceptable rate over a 1-hour window. A burn rate of $1.0\times$ means the error budget will be exactly exhausted at the end of the 30-day window.
+
+The generalized PromQL expression for 1-hour burn rate is:
+```promql
+burn_rate = (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..",service="<svc>"}[1h])) / sum(rate(http_server_requests_seconds_count{service="<svc>"}[1h])))) / error_budget
+```
+
+Expressions tailored for each Capsule microservice:
+
+* **Backend Service (`backend`, SLO = 99.5%, Budget = 0.005):**
+  ```promql
+  (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..",service="backend"}[1h])) / sum(rate(http_server_requests_seconds_count{service="backend"}[1h])))) / 0.005
+  ```
+* **Notification Service (`notification-service`, SLO = 99.5%, Budget = 0.005):**
+  ```promql
+  (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..",service="notification-service"}[1h])) / sum(rate(http_server_requests_seconds_count{service="notification-service"}[1h])))) / 0.005
+  ```
+* **Audit Service (`audit-service`, SLO = 99.8%, Budget = 0.002):**
+  ```promql
+  (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..",service="audit-service"}[1h])) / sum(rate(http_server_requests_seconds_count{service="audit-service"}[1h])))) / 0.002
+  ```
+* **Feedback Service (`feedback-service`, SLO = 99.0%, Budget = 0.010):**
+  ```promql
+  (1 - (sum(rate(http_server_requests_seconds_count{status!~"5..",service="feedback-service"}[1h])) / sum(rate(http_server_requests_seconds_count{service="feedback-service"}[1h])))) / 0.010
+  ```
+
+---
+
+### 5.3 Worked Numeric Example: Backend Service
+
+#### 1. Total Downtime Budget (30-day Window)
+* **Total window minutes:** $30 \text{ days} \times 24 \text{ hours/day} \times 60 \text{ minutes/hour} = 43{,}200 \text{ minutes}$
+* **Availability SLO:** $99.5\%$ ($\text{Error Budget} = 0.5\% = 0.005$)
+* **Allowable Downtime:** 
+  $$43{,}200 \text{ minutes} \times 0.005 = 216 \text{ minutes} \quad (\mathbf{3 \text{ hours and } 36 \text{ minutes}})$$
+
+#### 2. Practical Alerting Terms: Fast Burn vs. Slow Burn
+
+| Burn Rate | Error Rate (% of Requests) | Time to 100% Budget Depletion | Budget Consumed in Window | Alerting Severity & Response Action |
+|---|---|---|---|---|
+| **$14\times$ (Fast Burn)** | $14 \times 0.5\% = \mathbf{7.0\%}$ | $\frac{30 \text{ days}}{14} \approx \mathbf{2.14 \text{ days}}$ (~51.4 hours) | **~2% of monthly budget in 1 hour** (~4.2 min downtime equivalent) | **Critical Pager (P1/P2):** Immediate on-call wake-up alert. Indicates an active, severe outage (e.g. database down, cascade failure) that will drain the monthly budget in ~2 days if unresolved. |
+| **$6\times$ (Medium Burn)** | $6 \times 0.5\% = \mathbf{3.0\%}$ | $\frac{30 \text{ days}}{6} = \mathbf{5.0 \text{ days}}$ (120 hours) | **5% of monthly budget in 6 hours** (~10.8 min downtime equivalent) | **High Priority (P2/P3):** Urgent alert during working hours or escalation after 2 hours. Indicates substantial service degradation requiring same-day remediation. |
+| **$2\times$ (Slow Burn)** | $2 \times 0.5\% = \mathbf{1.0\%}$ | $\frac{30 \text{ days}}{2} = \mathbf{15.0 \text{ days}}$ (360 hours) | **10% of monthly budget in 36 hours** (~21.6 min downtime equivalent) | **Low Priority / Ticket (P4):** Non-paging ticket filed into the engineering backlog. Indicates an intermittent leak, transient external timeouts, or edge-case bug for next-sprint triage. |
+
+#### 3. Dashboard Visualization
+The current 30-day budget consumption is visualized directly on the [Capsule Backend Service](file:///c:/Users/eesbhara/OneDrive%20-%20Publicis%20Groupe/Desktop/Training/project/capsule-project/eeshaan-bharadwaj/monitoring/grafana/dashboards/capsule-backend.json) dashboard via the **`Error Budget Remaining`** gauge panel (`id: 7`).
+
+---
+
+## 6. Overview Cross-Reference
 
 At the platform level, the [Capsule Service Overview](file:///c:/Users/eesbhara/OneDrive%20-%20Publicis%20Groupe/Desktop/Training/project/capsule-project/eeshaan-bharadwaj/monitoring/grafana/dashboards/capsule-overview.json) dashboard aggregates cluster-wide health across all 4 services:
 

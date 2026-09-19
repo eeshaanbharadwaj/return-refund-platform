@@ -1,14 +1,12 @@
 // Jenkins Pipeline for CAP-19 Return & Refund Platform
-// Mirrors the existing .github/workflows/ci.yml behavior:
+// Pipeline stages:
 //   - 4 Java modules unit tested (backend excludes *IntegrationTest)
 //   - Backend integration tests run against a live MongoDB 7.0 container
 //   - Frontend: npm ci, test, lint, build
 //   - Surefire reports archived for every module, even on failure
 //   - Docker images built (tagged with commit SHA) after tests pass
-//
-// This pipeline does NOT push images or deploy to Kubernetes yet.
-// Image push (Step 8) and Kubernetes deployment (Step 9-10) will be added
-// as separate, explicitly approved stages per docs/Jenkins_Implementation_Plan.md.
+//   - Images pushed to Nexus registry (main branch only)
+//   - Kubernetes deployment via kubectl apply to k8s/ and k8s/monitoring/ (main branch only)
 
 pipeline {
     agent any
@@ -28,6 +26,7 @@ pipeline {
         IMAGE_NAMESPACE = 'capsule'
         NEXUS_REGISTRY = 'localhost:8092'
         NEXUS_CREDENTIALS_ID = 'nexus-credentials'
+        K8S_NAMESPACE = 'capsule'
     }
 
     stages {
@@ -189,6 +188,104 @@ pipeline {
                 }
             }
         }
+
+        stage('Deploy to Kubernetes') {
+            when {
+                expression {
+                    def branchRef = env.GIT_BRANCH ?: ''
+                    return branchRef.endsWith('main')
+                }
+            }
+            steps {
+                script {
+                    // Set this before any cluster mutation so the pipeline-level
+                    // failure handler can roll back even if apply fails halfway.
+                    env.K8S_DEPLOYMENT_ATTEMPTED = 'true'
+                    env.K8S_DEPLOYMENT_STATUS = 'pending'
+                    env.K8S_HEALTH_VERIFIED = 'false'
+
+                    // Map service name -> deployment manifest filename
+                    // The manifest filenames don't follow a uniform pattern, so we map explicitly
+                    def deploymentFiles = [
+                        'backend':              'backend-deployment.yaml',
+                        'audit-service':        'audit-deployment.yaml',
+                        'notification-service':  'notification-deployment.yaml',
+                        'feedback-service':      'feedback-deployment.yaml',
+                        'frontend':             'frontend-deployment.yaml'
+                    ]
+
+                    // Update deployment manifests to reference the just-pushed image tags
+                    for (entry in deploymentFiles) {
+                        def svc = entry.key
+                        def file = entry.value
+                        def fullImage = "${env.NEXUS_REGISTRY}/${IMAGE_NAMESPACE}/${svc}:${env.GIT_SHORT_SHA}"
+                        sh """
+                            sed -i 's|image:.*${svc}.*|image: ${fullImage}|' k8s/deployments/${file}
+                        """
+                    }
+
+                    withCredentials([file(credentialsId: 'kubeconfig-credentials', variable: 'KUBECONFIG')]) {
+                        // Apply base application manifests
+                        sh '''
+                            echo "Deploying base application manifests..."
+                            kubectl apply -f k8s/secrets/
+                            kubectl apply -f k8s/configmaps/
+                            kubectl apply -f k8s/deployments/
+                            kubectl apply -f k8s/services/
+                            kubectl apply -f k8s/hpa/
+                        '''
+
+                        // Apply monitoring stack manifests
+                        sh '''
+                            echo "Deploying monitoring stack..."
+                            kubectl apply -f k8s/monitoring/
+                        '''
+
+                        // Verify rollout status for each deployment
+                        // Names match the metadata.name in each deployment manifest
+                        sh '''
+                            echo "Verifying deployment rollouts..."
+                            kubectl rollout status deployment/backend -n ${K8S_NAMESPACE} --timeout=120s
+                            kubectl rollout status deployment/frontend -n ${K8S_NAMESPACE} --timeout=120s
+                            kubectl rollout status deployment/audit-service -n ${K8S_NAMESPACE} --timeout=120s
+                            kubectl rollout status deployment/notification-service -n ${K8S_NAMESPACE} --timeout=120s
+                            kubectl rollout status deployment/feedback-service -n ${K8S_NAMESPACE} --timeout=120s
+                        '''
+                    }
+
+                    env.K8S_DEPLOYMENT_STATUS = 'deployed'
+                }
+            }
+        }
+
+        stage('Verify Kubernetes Health') {
+            when {
+                expression {
+                    def branchRef = env.GIT_BRANCH ?: ''
+                    return branchRef.endsWith('main') && env.K8S_DEPLOYMENT_STATUS == 'deployed'
+                }
+            }
+            steps {
+                script {
+                    withCredentials([file(credentialsId: 'kubeconfig-credentials', variable: 'KUBECONFIG')]) {
+                        // The four application services expose actuator liveness
+                        // and readiness probes in their Kubernetes deployments.
+                        sh '''
+                            set -eu
+                            echo "Verifying application health in namespace ${K8S_NAMESPACE}..."
+                            for deployment in backend audit-service notification-service feedback-service; do
+                                echo "--- ${deployment}: rollout ---"
+                                kubectl rollout status deployment/${deployment} -n ${K8S_NAMESPACE} --timeout=120s
+                                echo "--- ${deployment}: available ---"
+                                kubectl wait --for=condition=available deployment/${deployment} -n ${K8S_NAMESPACE} --timeout=120s
+                            done
+                            echo "All four application deployments passed Kubernetes health verification."
+                        '''
+                    }
+                    env.K8S_HEALTH_VERIFIED = 'true'
+                }
+            }
+        }
     }
 
     post {
@@ -196,7 +293,52 @@ pipeline {
             echo "Pipeline succeeded for commit ${env.GIT_SHORT_SHA}"
         }
         failure {
-            echo "Pipeline failed. See archived Surefire reports and console log for details."
+            script {
+                if (env.K8S_DEPLOYMENT_ATTEMPTED == 'true' && env.K8S_HEALTH_VERIFIED != 'true') {
+                    currentBuild.description = 'KUBERNETES ROLLBACK: deploy/health verification failure'
+                    echo '!!! KUBERNETES ROLLBACK TRIGGERED: deploy or health verification failed. !!!'
+                    echo '!!! The build remains FAILED; rollback activity is recorded below. !!!'
+
+                    withCredentials([file(credentialsId: 'kubeconfig-credentials', variable: 'KUBECONFIG')]) {
+                        // Roll back every deployment touched by the deploy stage.
+                        // The four application deployments are the health-gated set;
+                        // frontend is included because it is applied in the same change.
+                        sh '''
+                            set +e
+                            rollback_failed=0
+                            echo "!!! ROLLBACK START: namespace=${K8S_NAMESPACE} !!!"
+
+                            for deployment in backend audit-service notification-service feedback-service frontend; do
+                                echo "Rolling back deployment/${deployment}..."
+                                kubectl rollout undo deployment/${deployment} -n ${K8S_NAMESPACE}
+                                if [ $? -ne 0 ]; then
+                                    echo "!!! ROLLBACK UNDO FAILED: deployment/${deployment} !!!"
+                                    rollback_failed=1
+                                fi
+                            done
+
+                            echo "Confirming rollback rollout status..."
+                            for deployment in backend audit-service notification-service feedback-service frontend; do
+                                kubectl rollout status deployment/${deployment} -n ${K8S_NAMESPACE} --timeout=120s
+                                if [ $? -ne 0 ]; then
+                                    echo "!!! ROLLBACK VERIFICATION FAILED: deployment/${deployment} !!!"
+                                    rollback_failed=1
+                                fi
+                            done
+
+                            if [ "$rollback_failed" -ne 0 ]; then
+                                echo "!!! ROLLBACK FAILED: inspect Kubernetes history immediately. !!!"
+                                exit 1
+                            fi
+
+                            echo "!!! ROLLBACK COMPLETED AND VERIFIED. BUILD INTENTIONALLY FAILED. !!!"
+                            exit 1
+                        '''
+                    }
+                } else {
+                    echo "Pipeline failed before a Kubernetes deployment was attempted."
+                }
+            }
         }
         always {
             sh 'docker rm -f ${MONGO_CONTAINER_NAME} 2>/dev/null || true'

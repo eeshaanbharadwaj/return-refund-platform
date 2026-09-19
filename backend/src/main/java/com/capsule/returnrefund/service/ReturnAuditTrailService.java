@@ -7,6 +7,7 @@ import com.capsule.returnrefund.model.ReturnStage;
 import com.capsule.returnrefund.repository.ReturnAuditEventRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
@@ -32,7 +33,7 @@ public class ReturnAuditTrailService {
     private final Optional<ReturnAuditEventRepository> auditRepository;
     private final Optional<AuditServiceClient> auditServiceClient;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public ReturnAuditTrailService(Optional<ReturnAuditEventRepository> auditRepository,
                                    Optional<AuditServiceClient> auditServiceClient) {
         this.auditRepository = auditRepository;

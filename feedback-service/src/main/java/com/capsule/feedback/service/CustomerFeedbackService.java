@@ -15,6 +15,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.springframework.dao.DuplicateKeyException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -33,7 +34,7 @@ public class CustomerFeedbackService {
     private final ReturnServiceClient returnServiceClient;
     private final MeterRegistry meterRegistry;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public CustomerFeedbackService(CustomerFeedbackRepository repository,
                                    ReturnServiceClient returnServiceClient,
                                    MeterRegistry meterRegistry) {

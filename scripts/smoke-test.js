@@ -3,7 +3,7 @@
  * Usage: node scripts/smoke-test.js
  */
 
-const backendUrl = process.env.BACKEND_URL || 'http://localhost:8080';
+const backendUrl = process.env.BACKEND_URL || 'http://localhost:8090';
 const feedbackUrl = process.env.FEEDBACK_URL || 'http://localhost:8084';
 const runId = Date.now();
 

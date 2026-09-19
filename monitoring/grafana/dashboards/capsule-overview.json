@@ -2,61 +2,21 @@
   "title": "Capsule Service Overview",
   "uid": "capsule-overview",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "15s",
-  "time": { "from": "now-30m", "to": "now" },
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "tags": ["capsule", "overview", "golden-signals"],
+  "datasource": { "type": "prometheus", "uid": "prometheus" },
   "panels": [
-    {
-      "id": 1,
-      "title": "HTTP Requests Per Second",
-      "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
-      "targets": [
-        {
-          "expr": "sum by (service) (rate(http_server_requests_seconds_count[5m]))",
-          "legendFormat": "{{service}}",
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "id": 2,
-      "title": "HTTP 5xx Rate",
-      "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
-      "targets": [
-        {
-          "expr": "sum by (service) (rate(http_server_requests_seconds_count{status=~\"5..\"}[5m]))",
-          "legendFormat": "{{service}}",
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "id": 3,
-      "title": "JVM Memory Used",
-      "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
-      "targets": [
-        {
-          "expr": "sum by (service) (jvm_memory_used_bytes{area=\"heap\"})",
-          "legendFormat": "{{service}}",
-          "refId": "A"
-        }
-      ]
-    },
-    {
-      "id": 4,
-      "title": "Service Availability",
-      "type": "stat",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
-      "targets": [
-        {
-          "expr": "count(up{job=\"capsule-services\"} == 1)",
-          "legendFormat": "Healthy services",
-          "refId": "A"
-        }
-      ]
-    }
+    { "id": 1, "type": "stat", "title": "Healthy Services", "gridPos": { "h": 5, "w": 8, "x": 0, "y": 0 }, "targets": [{ "refId": "A", "expr": "count(up{job=\"capsule-services\"} == 1)" }], "fieldConfig": { "defaults": { "unit": "short", "min": 0, "max": 4, "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "yellow", "value": 3 }, { "color": "green", "value": 4 }] } }, "overrides": [] }, "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] }, "textMode": "value_and_name" } },
+    { "id": 2, "type": "stat", "title": "Platform Error Rate", "gridPos": { "h": 5, "w": 8, "x": 8, "y": 0 }, "targets": [{ "refId": "A", "expr": "(sum(rate(http_server_requests_seconds_count{job=\"capsule-services\",status=~\"5..\"}[5m])) or vector(0)) / clamp_min(sum(rate(http_server_requests_seconds_count{job=\"capsule-services\"}[5m])), 0.000001)" }], "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 0.01 }, { "color": "red", "value": 0.05 }] } }, "overrides": [] }, "options": { "colorMode": "background", "reduceOptions": { "calcs": ["lastNotNull"] }, "textMode": "value_and_name" } },
+    { "id": 3, "type": "stat", "title": "Platform Request Rate", "gridPos": { "h": 5, "w": 8, "x": 16, "y": 0 }, "targets": [{ "refId": "A", "expr": "sum(rate(http_server_requests_seconds_count{job=\"capsule-services\"}[5m]))" }], "fieldConfig": { "defaults": { "unit": "reqps", "thresholds": { "mode": "absolute", "steps": [{ "color": "blue", "value": null }] } }, "overrides": [] }, "options": { "colorMode": "value", "reduceOptions": { "calcs": ["lastNotNull"] }, "textMode": "value_and_name" } },
+    { "id": 4, "type": "timeseries", "title": "Golden Signal - Latency p95 (ms)", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 }, "targets": [{ "refId": "A", "legendFormat": "{{service}}", "expr": "histogram_quantile(0.95, sum by (service, le) (rate(http_server_requests_seconds_bucket{job=\"capsule-services\"}[5m]))) * 1000" }], "fieldConfig": { "defaults": { "unit": "ms", "custom": { "lineWidth": 2, "fillOpacity": 8 } }, "overrides": [] } },
+    { "id": 5, "type": "timeseries", "title": "Golden Signal - Traffic (req/s)", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 }, "targets": [{ "refId": "A", "legendFormat": "{{service}}", "expr": "sum by (service) (rate(http_server_requests_seconds_count{job=\"capsule-services\"}[5m]))" }], "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "lineWidth": 2, "fillOpacity": 8 } }, "overrides": [] } },
+    { "id": 6, "type": "timeseries", "title": "Golden Signal - Errors (%)", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 }, "targets": [{ "refId": "A", "legendFormat": "{{service}}", "expr": "(sum by (service) (rate(http_server_requests_seconds_count{job=\"capsule-services\",status=~\"5..\"}[5m])) or (sum by (service) (rate(http_server_requests_seconds_count{job=\"capsule-services\"}[5m])) * 0)) / clamp_min(sum by (service) (rate(http_server_requests_seconds_count{job=\"capsule-services\"}[5m])), 0.000001)" }], "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1, "custom": { "lineWidth": 2, "fillOpacity": 8 }, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 0.01 }, { "color": "red", "value": 0.05 }] } }, "overrides": [] } },
+    { "id": 7, "type": "timeseries", "title": "Golden Signal - JVM Heap (%)", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 13 }, "targets": [{ "refId": "A", "legendFormat": "{{service}}", "expr": "sum by (service) (jvm_memory_used_bytes{job=\"capsule-services\",area=\"heap\"}) / clamp_min(sum by (service) (jvm_memory_max_bytes{job=\"capsule-services\",area=\"heap\"}), 1)" }], "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1, "custom": { "lineWidth": 2, "fillOpacity": 8 } }, "overrides": [] } },
+    { "id": 8, "type": "timeseries", "title": "Service Availability", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 21 }, "targets": [{ "refId": "A", "legendFormat": "{{service}}", "expr": "up{job=\"capsule-services\"}" }], "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1, "custom": { "lineWidth": 2, "fillOpacity": 8 }, "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] } }, "overrides": [] } },
+    { "id": 9, "type": "timeseries", "title": "Business SLI Activity", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 21 }, "targets": [{ "refId": "A", "legendFormat": "returns", "expr": "sum(rate(capsule_return_requests_total[5m]))" }, { "refId": "B", "legendFormat": "refunds", "expr": "sum(rate(capsule_refunds_processed_total[5m]))" }, { "refId": "C", "legendFormat": "notifications", "expr": "sum(rate(capsule_notifications_sent_total[5m]))" }, { "refId": "D", "legendFormat": "audit events", "expr": "sum(rate(capsule_audit_events_written_total[5m]))" }, { "refId": "E", "legendFormat": "feedback", "expr": "sum(rate(capsule_feedback_submitted_total[5m]))" }], "fieldConfig": { "defaults": { "unit": "cps", "custom": { "lineWidth": 2, "fillOpacity": 8 } }, "overrides": [] } }
   ]
 }

@@ -11,6 +11,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
@@ -34,7 +35,7 @@ public class AuditLogService {
     private final MeterRegistry meterRegistry;
     private final Map<String, AuditLogEntry> inMemoryStore = new ConcurrentHashMap<>();
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public AuditLogService(Optional<AuditLogRepository> repository,
                            MeterRegistry meterRegistry) {
         this.repository = repository;

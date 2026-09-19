@@ -35,7 +35,7 @@
           description: "Backend 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
 
       - alert: HighLatency
-        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="backend"}[5m]))) > 0.30
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="backend",uri!~"/actuator/.*"}[5m]))) > 0.30
         for: 5m
         labels:
           severity: warning
@@ -110,7 +110,7 @@
           description: "Notification service 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
 
       - alert: HighLatency
-        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="notification-service"}[5m]))) > 0.25
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="notification-service",uri!~"/actuator/.*"}[5m]))) > 0.25
         for: 5m
         labels:
           severity: warning
@@ -185,7 +185,7 @@
           description: "Audit service 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
 
       - alert: HighLatency
-        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="audit-service"}[5m]))) > 0.20
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="audit-service",uri!~"/actuator/.*"}[5m]))) > 0.20
         for: 5m
         labels:
           severity: warning
@@ -260,7 +260,7 @@
           description: "Feedback service 5xx error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
 
       - alert: HighLatency
-        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="feedback-service"}[5m]))) > 0.35
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{service="feedback-service",uri!~"/actuator/.*"}[5m]))) > 0.35
         for: 5m
         labels:
           severity: warning

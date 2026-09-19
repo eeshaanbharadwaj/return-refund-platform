@@ -5,6 +5,7 @@ import com.capsule.returnrefund.dto.RecordInspectionRequest;
 import com.capsule.returnrefund.dto.RefundCallbackRequest;
 import com.capsule.returnrefund.dto.RefundDecisionRequest;
 import com.capsule.returnrefund.dto.UpdateStatusRequest;
+import com.capsule.returnrefund.client.NotificationServiceClient;
 import com.capsule.returnrefund.model.Disposition;
 import com.capsule.returnrefund.model.InspectionCondition;
 import com.capsule.returnrefund.exception.ReturnNotFoundException;
@@ -17,6 +18,7 @@ import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.text.NumberFormat;
@@ -27,6 +29,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Service (business-logic) layer.
@@ -42,13 +45,13 @@ public class ReturnRequestService {
 
     private final ReturnRequestRepository repository;
     private final ReturnAuditTrailService auditTrailService;
-    private final java.util.Optional<com.capsule.returnrefund.client.NotificationServiceClient> notificationServiceClient;
+    private final Optional<NotificationServiceClient> notificationServiceClient;
     private final MeterRegistry meterRegistry;
 
-    @org.springframework.beans.factory.annotation.Autowired
+    @Autowired
     public ReturnRequestService(ReturnRequestRepository repository,
                                 ReturnAuditTrailService auditTrailService,
-                                java.util.Optional<com.capsule.returnrefund.client.NotificationServiceClient> notificationServiceClient,
+                                Optional<NotificationServiceClient> notificationServiceClient,
                                 MeterRegistry meterRegistry) {
         this.repository = repository;
         this.auditTrailService = auditTrailService;
@@ -58,13 +61,13 @@ public class ReturnRequestService {
 
     public ReturnRequestService(ReturnRequestRepository repository,
                                 ReturnAuditTrailService auditTrailService,
-                                java.util.Optional<com.capsule.returnrefund.client.NotificationServiceClient> notificationServiceClient) {
+                                Optional<NotificationServiceClient> notificationServiceClient) {
         this(repository, auditTrailService, notificationServiceClient, new SimpleMeterRegistry());
     }
 
     public ReturnRequestService(ReturnRequestRepository repository,
                                 ReturnAuditTrailService auditTrailService) {
-        this(repository, auditTrailService, java.util.Optional.empty(), new SimpleMeterRegistry());
+        this(repository, auditTrailService, Optional.empty(), new SimpleMeterRegistry());
     }
 
     /**
@@ -90,7 +93,9 @@ public class ReturnRequestService {
     private void stopTimerSafely(Timer.Sample sample, String timerName) {
         if (sample != null) {
             try {
-                sample.stop(meterRegistry.timer(timerName));
+                sample.stop(Timer.builder(timerName)
+                        .publishPercentileHistogram()
+                        .register(meterRegistry));
             } catch (Exception ex) {
                 log.warn("Failed to stop timer metric {}: {}", timerName, ex.getMessage());
             }

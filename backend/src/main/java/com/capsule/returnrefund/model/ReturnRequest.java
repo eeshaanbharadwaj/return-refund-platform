@@ -4,6 +4,7 @@ import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * ReturnRequest is a MongoDB document. The fields map to document properties,
@@ -51,6 +52,15 @@ public class ReturnRequest {
 
     /** Refund amount in USD. */
     private Double amount;
+
+    /** Fraud-risk score supplied by the fraud-risk service, when available. */
+    private Double riskScore;
+
+    /** Fraud-risk band supplied by the fraud-risk service. */
+    private RiskBand riskBand;
+
+    /** Most influential factors returned by the fraud-risk service. */
+    private List<String> riskFactors;
 
     /**
      * DEF-002 fix: the idempotency key from the most recently *successfully
@@ -160,6 +170,30 @@ public class ReturnRequest {
 
     public void setAmount(Double amount) {
         this.amount = amount;
+    }
+
+    public Double getRiskScore() {
+        return riskScore;
+    }
+
+    public void setRiskScore(Double riskScore) {
+        this.riskScore = riskScore;
+    }
+
+    public RiskBand getRiskBand() {
+        return riskBand;
+    }
+
+    public void setRiskBand(RiskBand riskBand) {
+        this.riskBand = riskBand;
+    }
+
+    public List<String> getRiskFactors() {
+        return riskFactors;
+    }
+
+    public void setRiskFactors(List<String> riskFactors) {
+        this.riskFactors = riskFactors;
     }
 
     public String getLastRefundCallbackIdempotencyKey() {

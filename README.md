@@ -12,6 +12,7 @@ Disconnected after-sales tools create duplicate refunds, conflicting item status
 
 ## Features
 
+- **Fraud risk scoring** — a dedicated `fraud-risk-service` flags suspicious return requests for analyst review without making refund decisions.
 - **Customer self-service** — submit return requests, track real-time lifecycle status, review in-app notification alerts, and submit a 1–5 star rating with optional feedback comments upon refund completion.
 - **Warehouse inspection** — triage received items in a dedicated inspection queue; record condition (`GOOD`, `DAMAGED`, `MISSING_PARTS`) and assign inventory disposition (`RESALE`, `REFURBISH`, `DISPOSE`).
 - **Refund decisioning & payout** — approve or reject inspected returns with amount validation; includes simulated payment-gateway webhook callbacks with idempotency checks to prevent duplicate payouts.
@@ -31,47 +32,70 @@ REQUESTED ──► RECEIVED ──► INSPECTED ──► REFUND_APPROVED ─�
 
 ## Architecture
 
-The platform runs as a microservices architecture composed of four Spring Boot services, a React frontend served via Nginx in containers, a multi-tenant MongoDB 7 instance, and a Dockerized Prometheus + Grafana observability layer.
+The platform runs as a microservices architecture composed of four Spring Boot services, a Python 3.11 FastAPI fraud-risk service, a React frontend served via Nginx in containers, a multi-tenant MongoDB 7 instance, and a Dockerized Prometheus + Grafana observability layer. The backend calls the fraud-risk service to score returns from a versioned model file; if that service is unavailable, returns continue without a score.
 
-```text
-                         ┌────────────────────────────────────────────────────────┐
-                         │                 React Frontend (SPA)                   │
-                         │      Customer · Inspector · Analyst · Operations       │
-                         │           Port: 3002 (Docker) / 5173 (Dev)             │
-                         └───────────────────────────┬────────────────────────────┘
-                                                     │ HTTP / REST
-                                    ┌────────────────┴────────────────┐
-                                    │                                 │
-                                    ▼                                 ▼
-                    ┌───────────────────────────────┐ ┌───────────────────────────────┐
-                    │       Core Backend API        │ │       Feedback Service        │
-                    │ Returns, Inspection, Decision │◄┼─(Validates refund completed)──┤
-                    │   Port: 8090 / 8080 (Local)   │ │          Port: 8084           │
-                    └───────┬───────────────┬───────┘ └───────────────┬───────────────┘
-                            │ HTTP POST     │ HTTP POST               │
-                            ▼               ▼                         │
-            ┌─────────────────────────┐   ┌─────────────────────────┐ │
-            │  Notification Service   │   │      Audit Service      │ │
-            │ Simulated Multi-Channel │   │ Central Compliance Log  │ │
-            │       Port: 8081        │   │       Port: 8082        │ │
-            └───────────────┬─────────┘   └───────────┬─────────────┘ │
-                            │                         │               │
-                            ▼                         ▼               ▼
-   ═══════════════════════════════════════════════════════════════════════════════════════════════════
-                                          PERSISTENCE LAYER
-                                MongoDB Community Edition 7.0 (:27017)
-                [ return_refund_db ]  [ notification_db ]  [ audit_db ]  [ capsule_feedback ]
-   ═══════════════════════════════════════════════════════════════════════════════════════════════════
-                                                   :
-                                                   : scrapes /actuator/prometheus (15s)
-                                                   ▼
-   ────────────────────────────────────── OBSERVABILITY LAYER ────────────────────────────────────────
-       ┌──────────────────────────────────────────────┐        ┌────────────────────────────────────┐
-       │             Prometheus (:9091)               │ PromQL │          Grafana (:3001)           │
-       │ Scrapes Backend, Notify, Audit, and Feedback ├───────►│  5 Golden-Signal & SLI Dashboards  │
-       │ Evaluates 28 Service & Error Budget Alerts   │        │  30-Day Error Budget Remaining     │
-       └──────────────────────────────────────────────┘        └────────────────────────────────────┘
-   ───────────────────────────────────────────────────────────────────────────────────────────────────
+### Current Service Flow
+
+```mermaid
+flowchart TB
+    subgraph presentation[Presentation Layer]
+        direction LR
+        frontend[React Frontend]
+    end
+
+    subgraph application[Application Layer]
+        direction LR
+        backend[Core Backend API]
+        feedback[Feedback Service]
+    end
+
+    subgraph services[Supporting and Intelligence Layer]
+        direction LR
+        notification[Notification Service]
+        audit[Audit Service]
+        fraud[Fraud-Risk Service]
+    end
+
+    subgraph data[Data and Model Layer]
+        direction LR
+        mongo[(MongoDB)]
+        model[Versioned Model File]
+    end
+
+    subgraph observability[Observability Layer]
+        direction LR
+        prometheus[Prometheus]
+        grafana[Grafana]
+    end
+
+    frontend -->|Return and refund requests| backend
+    frontend -->|Feedback submission| feedback
+    backend -->|Notification events| notification
+    backend -->|Audit events| audit
+    backend -->|Risk scoring| fraud
+    backend --> mongo
+    feedback --> mongo
+    notification --> mongo
+    audit --> mongo
+    model -->|Loaded at startup| fraud
+    prometheus -.->|Scrapes metrics| backend
+    prometheus -.->|Scrapes metrics| feedback
+    prometheus -.->|Scrapes metrics| notification
+    prometheus -.->|Scrapes metrics| audit
+    prometheus -.->|Scrapes metrics| fraud
+    prometheus -->|Dashboards| grafana
+
+    classDef presentationNode fill:#E0F2FE,stroke:#0284C7,color:#0C4A6E,stroke-width:2px
+    classDef applicationNode fill:#EDE9FE,stroke:#7C3AED,color:#3B0764,stroke-width:2px
+    classDef serviceNode fill:#ECFDF5,stroke:#059669,color:#064E3B,stroke-width:2px
+    classDef dataNode fill:#FFF7ED,stroke:#EA580C,color:#7C2D12,stroke-width:2px
+    classDef observabilityNode fill:#FDF2F8,stroke:#DB2777,color:#831843,stroke-width:2px
+
+    class frontend presentationNode
+    class backend,feedback applicationNode
+    class notification,audit,fraud serviceNode
+    class mongo,model dataNode
+    class prometheus,grafana observabilityNode
 ```
 
 ### Component Breakdown
@@ -83,11 +107,12 @@ The platform runs as a microservices architecture composed of four Spring Boot s
 | **Notification Service** | Java 17, Spring Boot 3.3, Spring Data MongoDB | `8081:8081` | `8081` | `notification_db` |
 | **Audit Service** | Java 17, Spring Boot 3.3, Spring Data MongoDB | `8082:8082` | `8082` | `audit_db` |
 | **Feedback Service** | Java 17, Spring Boot 3.3, Spring Data MongoDB | `8084:8084` | `8084` | `capsule_feedback` |
+| **Fraud Risk Service** | Python 3.11, FastAPI, scikit-learn/XGBoost | `8085:8085` | `8085` | Versioned model file (`model/model_v1.joblib`) |
 | **MongoDB** | MongoDB Community 7.0 | `27017:27017` | `27017` | All 4 databases |
 | **Prometheus** | Prometheus 2.x (`prom/prometheus`) | `9091:9090` | — | Scrape target storage |
 | **Grafana** | Grafana 10+ (`grafana/grafana`) | `3001:3000` | — | Provisioned dashboards |
 
-> **Port Remapping Note:** In Docker Compose, Frontend (`3002`), Backend (`8090`), Prometheus (`9091`), and Grafana (`3001`) use remapped host ports to avoid conflicts with common local services. Internal service-to-service communication on `capsule-net` uses standard ports (e.g. `backend:8080`, `mongodb:27017`).
+> **Port Remapping Note:** In Docker Compose, Frontend (`3002`), Backend (`8090`), Prometheus (`9091`), and Grafana (`3001`) use remapped host ports to avoid conflicts with common local services. The fraud-risk service is exposed on its standard port (`8085`). Internal service-to-service communication on `capsule-net` uses standard ports (e.g. `backend:8080`, `fraud-risk-service:8085`, `mongodb:27017`).
 
 ---
 
@@ -100,11 +125,12 @@ The platform runs as a microservices architecture composed of four Spring Boot s
 ├── notification-service/         # Event notification microservice (Spring Boot 3.3)
 ├── audit-service/                # Central compliance audit log microservice (Spring Boot 3.3)
 ├── feedback-service/             # Post-refund CSAT rating microservice (Spring Boot 3.3)
+├── fraud-risk-service/           # FastAPI return fraud-risk scoring service and model-training tools
 ├── monitoring/                   # Observability provisioning configuration
-│   ├── prometheus/               # prometheus.yml (scrape configs), alerts.yml (28 alerting rules)
+│   ├── prometheus/               # prometheus.yml (scrape configs), alerts.yml (29 alerting rules)
 │   └── grafana/                  # Provisioning configuration and dashboard JSONs
 │       ├── provisioning/         # Datasource and dashboard provider YAMLs
-│       └── dashboards/           # 5 provisioned golden-signal dashboards
+│       └── dashboards/           # 6 provisioned service and fraud-risk dashboards
 ├── k8s/                          # Kubernetes manifests for Kind cluster (Deployments, Services, HPA)
 ├── ansible/                      # Automation playbooks for deployment, preflight, smoke test, rollback
 ├── docs/                         # Authoritative documentation tree
@@ -118,7 +144,7 @@ The platform runs as a microservices architecture composed of four Spring Boot s
 │   ├── roadmap/                  # Implementation milestones
 │   └── standards/                # Code formatting, comments, naming conventions, exception handling
 ├── scripts/                      # Automated smoke tests (E2E lifecycle validation)
-├── docker-compose.yml            # Multi-container orchestration (8 services + monitoring)
+├── docker-compose.yml            # Multi-container orchestration (9 default containers + optional training tools)
 └── .github/workflows/ci.yml      # GitHub Actions CI pipeline (test & build verification)
 ```
 
@@ -129,14 +155,15 @@ The platform runs as a microservices architecture composed of four Spring Boot s
 | Technology | Category | Where Used | Purpose |
 |---|---|---|---|
 | **Java 17 / Spring Boot 3.3.4** | Backend Services | `backend/`, `notification-service/`, `audit-service/`, `feedback-service/` | REST microservices runtime, Spring Data MongoDB, Micrometer metrics, Actuator health |
-| **MongoDB 7.0** | Database | Docker Compose, Kind Kubernetes, Local | Multi-tenant persistent document store for all 4 microservices |
+| **Python 3.11 / FastAPI** | Fraud Risk Service | `fraud-risk-service/` | Serves model-based return risk scores, health checks, and Prometheus metrics |
+| **MongoDB 7.0** | Database | Docker Compose, Kind Kubernetes, Local | Multi-tenant persistent document store for the 4 Java microservices |
 | **React 19 / TypeScript** | Frontend | `frontend/` | Role-based SPA (Customer, Inspector, Analyst, Operations) |
 | **Vite / Tailwind CSS** | Frontend Tooling | `frontend/` | Fast HMR dev server, optimized production bundle, utility-first CSS |
-| **Docker & Docker Compose** | Containerization | `docker-compose.yml`, 5 `Dockerfile`s | Local development stack, multi-stage builds (Maven JRE / Vite Nginx), shared bridge network |
-| **Kubernetes (Kind)** | Orchestration | `k8s/` | Declarative container orchestration, NodePort services (`30080`–`30084`), ConfigMaps, Secrets, metrics-server, Backend HPA |
+| **Docker & Docker Compose** | Containerization | `docker-compose.yml`, 7 `Dockerfile`s | Local development stack, multi-stage builds (Maven JRE / Python / Vite Nginx), shared bridge network, and an optional model-training tools profile |
+| **Kubernetes (Kind)** | Orchestration | `k8s/` | Declarative container orchestration, NodePort services (`30080`–`30085`), ConfigMaps, Secrets, metrics-server, Backend HPA |
 | **Ansible** | Infrastructure Automation | `ansible/` | Automated preflight environment checks, image deployment, health verification, and rollback playbooks |
 | **Jenkins** | CI/CD Pipeline | `Jenkinsfile`, Docker agent | Automated pipeline for unit/integration testing, multi-stage Docker builds, and Nexus image registry publishing |
-| **Prometheus** | Metrics & Alerting | `monitoring/prometheus/` (Docker Compose) | Pull-based metrics scraper (15s interval) and alerting engine evaluating 28 service rules |
+| **Prometheus** | Metrics & Alerting | `monitoring/prometheus/` (Docker Compose) | Pull-based metrics scraper (15s interval) and alerting engine evaluating 29 rules, including fraud-risk distribution drift |
 | **Grafana** | Visualization | `monitoring/grafana/` (Docker Compose) | Provisioned golden-signal dashboards, custom SLI visualization, and 30-day error budget tracking |
 
 ---
@@ -147,6 +174,7 @@ The platform runs as a microservices architecture composed of four Spring Boot s
 - **For Local Development (without Docker):**
   - Node.js 20+ and npm 10+
   - OpenJDK 17+
+  - Python 3.11+
   - Apache Maven 3.8+
   - MongoDB Community Edition 7.0 listening on `localhost:27017`
 
@@ -156,11 +184,13 @@ The platform runs as a microservices architecture composed of four Spring Boot s
 
 ### 1. Docker Compose (Recommended)
 
-Bring up all 8 containers (4 Java services, frontend, MongoDB, Prometheus, Grafana) with a single command:
+Bring up all 9 default containers (4 Java services, the FastAPI fraud-risk service, frontend, MongoDB, Prometheus, and Grafana) with a single command:
 
 ```bash
 docker compose up --build -d
 ```
+
+The model-training container is intentionally excluded from the default stack. Use the `tools` Compose profile to generate the synthetic dataset or retrain the model; see the [fraud-risk-service README](fraud-risk-service/README.md).
 
 #### Verify Startup
 
@@ -180,6 +210,7 @@ docker compose ps
 | **Notification Service** | [http://localhost:8081](http://localhost:8081) | Notification ingestion and status querying |
 | **Audit Service** | [http://localhost:8082](http://localhost:8082) | Central audit logging API |
 | **Feedback Service** | [http://localhost:8084](http://localhost:8084) | Customer feedback rating API |
+| **Fraud Risk Service** | [http://localhost:8085](http://localhost:8085) | Model scoring API; health at `/health`, interactive API docs at `/docs` |
 | **Prometheus** | [http://localhost:9091](http://localhost:9091) | Metrics browser, target health, and alert rules |
 | **Grafana** | [http://localhost:3001](http://localhost:3001) | Dashboards (**Username:** `admin` / **Password:** `admin`) |
 
@@ -192,6 +223,7 @@ curl -s http://localhost:8090/actuator/health
 curl -s http://localhost:8081/actuator/health
 curl -s http://localhost:8082/actuator/health
 curl -s http://localhost:8084/actuator/health
+curl -s http://localhost:8085/health
 ```
 
 ---
@@ -199,7 +231,7 @@ curl -s http://localhost:8084/actuator/health
 ### 2. Local Development (Without Docker)
 
 1. Ensure MongoDB 7 is running locally on port `27017`.
-2. Start the four Java microservices in separate terminal windows:
+2. Start the four Java microservices and the Python fraud-risk service in separate terminal windows:
 
 ```bash
 # Terminal 1: Notification Service
@@ -208,17 +240,22 @@ cd notification-service && mvn spring-boot:run
 # Terminal 2: Audit Service
 cd audit-service && mvn spring-boot:run
 
-# Terminal 3: Core Backend API
-cd backend && mvn spring-boot:run
+# Terminal 3: Fraud Risk Service
+cd fraud-risk-service
+python -m pip install -r app/requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8085
 
-# Terminal 4: Feedback Service
+# Terminal 4: Core Backend API
+cd backend && mvn spring-boot:run -Dspring-boot.run.arguments="--services.fraud-risk.url=http://localhost:8085/score"
+
+# Terminal 5: Feedback Service
 cd feedback-service && mvn spring-boot:run
 ```
 
 3. Start the frontend development server:
 
 ```bash
-# Terminal 5: Frontend
+# Terminal 6: Frontend
 cd frontend
 npm install
 npm run dev
@@ -256,7 +293,8 @@ The script exercises the complete state machine:
 The platform includes a pre-configured observability stack powered by Micrometer, Prometheus, and Grafana.
 
 ### What is Monitored
-- **Four Golden Signals per Service:** Latency (p50, p95, p99 via histogram quantiles), Traffic (requests/sec by route), Errors (5xx HTTP error ratio %), and Saturation (JVM heap utilization % and process CPU %).
+- **Fraud-risk service:** availability, model prediction volume, prediction latency, and the distribution of LOW, MEDIUM, and HIGH risk bands from its Prometheus `/metrics` endpoint.
+- **Four Golden Signals per Java service:** Latency (p50, p95, p99 via histogram quantiles), Traffic (requests/sec by route), Errors (5xx HTTP error ratio %), and Saturation (JVM heap utilization % and process CPU %).
 - **Custom Business SLIs:**
   - `capsule_refunds_processed_total` (tracked by outcome: `success` / `failure`)
   - `capsule_refund_processing_duration_seconds` (timer for payment processing)
@@ -264,6 +302,9 @@ The platform includes a pre-configured observability stack powered by Micrometer
   - `capsule_notifications_sent_total` (counter partitioned by channel and status)
   - `capsule_audit_events_written_total` (counter partitioned by event type)
   - `capsule_feedback_submitted_total` (counter partitioned by rating bucket: `1-2`, `3`, `4-5`)
+  - `fraud_risk_predictions_total` (counter of successful model scores)
+  - `fraud_risk_predictions_by_band_total` (counter partitioned by `LOW`, `MEDIUM`, and `HIGH` risk band)
+  - `fraud_risk_prediction_latency_seconds` (histogram of model scoring time)
 - **Error Budget & Burn Rate:** Real-time 30-day availability error budget tracking (`Error Budget = 1 - SLO Target`).
 
 ### Provisioned Grafana Dashboards
@@ -273,9 +314,10 @@ Navigate to **Dashboards → Capsule** in Grafana ([http://localhost:3001](http:
 3. **Capsule Notification Service:** Golden signals and notification dispatch rates by channel.
 4. **Capsule Audit Service:** Golden signals and immutable audit write throughput.
 5. **Capsule Feedback Service:** Golden signals and customer CSAT rating distributions.
+6. **Capsule Fraud Risk Service:** Model availability, score volume, risk-band distribution, and prediction latency.
 
 ### Prometheus Alerting Rules
-Prometheus ([http://localhost:9091/alerts](http://localhost:9091/alerts)) evaluates 28 production-grade rules (7 per service group):
+Prometheus ([http://localhost:9091/alerts](http://localhost:9091/alerts)) evaluates 29 production-grade rules: 7 for each Java service and one fraud-risk distribution-drift warning.
 - `ServiceDown` (critical): Service probe `up == 0` for 1 minute.
 - `HighErrorRate` (warning/critical): 5xx error ratio > 5% (warning) or > 15% (critical) over 5 minutes.
 - `HighLatency` (warning): p95 latency exceeds SLO target for 5 minutes.
@@ -315,14 +357,15 @@ Prometheus ([http://localhost:9091/alerts](http://localhost:9091/alerts)) evalua
 | **Notification Service** | `http://localhost:8081` | `POST /api/notifications/trigger`<br/>`GET /api/notifications`<br/>`GET /api/notifications/return/{id}`<br/>`PUT /api/notifications/{id}/read` | Ingests and simulates multi-channel notifications; tracks read status |
 | **Audit Service** | `http://localhost:8082` | `POST /api/audit-logs`<br/>`GET /api/audit-logs`<br/>`GET /api/audit-logs/return/{id}`<br/>`GET /api/audit-logs/summary` | Append-only central audit logging and compliance summary queries |
 | **Feedback Service** | `http://localhost:8084` | `POST /api/feedback`<br/>`GET /api/feedback/return/{returnRequestId}`<br/>`GET /api/feedback/operations/dashboard`<br/>`DELETE /api/feedback/{id}` | Validates refund completion, records CSAT 1–5 star ratings, generates metrics |
+| **Fraud Risk Service** | `http://localhost:8085` | `POST /score`<br/>`GET /health`<br/>`GET /metrics` | Scores a return with the versioned model; the backend treats a service failure as unscored rather than blocking the refund flow |
 
-Interactive OpenAPI specifications are available at `/swagger-ui.html` on each respective service. Postman collection: [`docs/testing/Return_Refund_Microservices.postman_collection.json`](docs/testing/Return_Refund_Microservices.postman_collection.json).
+Interactive OpenAPI specifications are available at `/swagger-ui.html` on the Spring Boot services and at `/docs` on the FastAPI fraud-risk service. Postman collection: [`docs/testing/Return_Refund_Microservices.postman_collection.json`](docs/testing/Return_Refund_Microservices.postman_collection.json).
 
 ---
 
 ## Data Stores
 
-MongoDB 7.0 serves as the isolated persistent data store across all services:
+MongoDB 7.0 serves as the isolated persistent data store for the four Java services. The fraud-risk service reads its versioned model file and does not own a MongoDB database:
 
 | Database Name | Collection Name | Service Owner | Description |
 |---|---|---|---|
@@ -340,13 +383,14 @@ The project includes production-grade DevOps automation spanning CI gating, cont
 
 - **GitHub Actions (`.github/workflows/ci.yml`):** Pull request validation gate. Compiles Java services, executes unit/integration tests with Maven, lints TypeScript, runs Vitest tests, and verifies the frontend production build.
 - **Jenkins Pipeline (`Jenkinsfile`):** Continuous integration and publishing pipeline running on `main`. Executes full test suites, builds multi-stage Docker images, and pushes versioned images to a hosted Sonatype Nexus registry (`capsule-docker`). See [Jenkins Implementation Plan](docs/devops/Jenkins_Implementation_Plan.md) and [Jenkins Operations Runbook](docs/devops/Jenkins_Operations_Runbook.md).
-- **Kubernetes / Kind (`k8s/`):** Declarative orchestration manifests for deploying the full microservices topology to a local Kind cluster. Includes multi-replica Deployments, NodePort Services (`30080`–`30084`), ConfigMaps, Secrets, `metrics-server` integration, and Horizontal Pod Autoscalers (HPA) for the backend. See [Docker & K8s Implementation Guide](docs/devops/docker-k8s-Implementation_Final.md).
+- **Kubernetes / Kind (`k8s/`):** Declarative orchestration manifests for deploying the full microservices topology to a local Kind cluster. Includes multi-replica Deployments, NodePort Services (`30080`–`30085`), ConfigMaps, Secrets, `metrics-server` integration, and Horizontal Pod Autoscalers (HPA) for the backend. See [Docker & K8s Implementation Guide](docs/devops/docker-k8s-Implementation_Final.md).
 - **Ansible Automation (`ansible/`):** Repeatable playbooks for preflight environment validation, automated Kubernetes deployments using versioned image tags, smoke test execution, and one-command rollback capabilities. See [Ansible Implementation Guide](docs/devops/Ansible_Implementation_Final.md) and [Ansible README](ansible/README.md).
 
 ---
 
 ## Assumptions and Limitations
 
+- **Fraud Risk Scoring:** The model is trained on synthetic bootstrap data, not real customer fraud labels. Its score is advisory only; a service outage leaves the return unscored and never blocks refund processing.
 - **Authentication:** Role selection is handled via a client-side role picker for demonstration purposes; there is no SSO, OAuth2/OIDC, JWT validation, or Spring Security layer enabled.
 - **Payment & Carrier Simulation:** Payment gateway interactions (callbacks, transaction IDs, refunds) and carrier shipping events are simulated; no live integrations with Stripe, PayPal, FedEx, or UPS exist.
 - **Simulated Notifications:** Notifications are stored and flagged as sent within MongoDB; no live outbound integration with SMTP, Twilio, or FCM is configured.
@@ -394,6 +438,8 @@ An authoritative guide to all documentation in the [`docs/`](docs/) directory:
 | [docs/requirements/FRD.md](docs/requirements/FRD.md) | Requirements | Functional Requirements Document detailing feature specs and validations |
 | [docs/requirements/user-stories.md](docs/requirements/user-stories.md) | Requirements | User stories across Customer, Inspector, Analyst, and Ops personas |
 | [docs/roadmap/IMPLEMENTATION_ROADMAP.md](docs/roadmap/IMPLEMENTATION_ROADMAP.md) | Roadmap | Phased implementation milestones from MVP to containerized microservices |
+| [docs/ai-ml/HOW-AI-WORKS.md](docs/ai-ml/HOW-AI-WORKS.md) | AI / ML | Plain-language overview of fraud risk scoring for return requests |
+| [fraud-risk-service/README.md](fraud-risk-service/README.md) | AI / ML | Dataset generation and model-training commands for the fraud-risk service |
 | **Engineering Standards** | | |
 | [docs/standards/CodeFormatting.md](docs/standards/CodeFormatting.md) | Standards | EditorConfig, indentation, character encoding, and style rules |
 | [docs/standards/CodeComments.md](docs/standards/CodeComments.md) | Standards | Code documentation standards and non-obvious rationale commenting |
@@ -406,4 +452,3 @@ An authoritative guide to all documentation in the [`docs/`](docs/) directory:
 | **Reports** | | |
 | [docs/reports/PROJECT_ASSESSMENT_REPORT.md](docs/reports/PROJECT_ASSESSMENT_REPORT.md) | Reports | Technical assessment evaluating architecture, test coverage, and reliability |
 | [docs/reports/InternshipCodeQualityReport.md](docs/reports/InternshipCodeQualityReport.md) | Reports | Comprehensive internship code quality review and audit summary |
-

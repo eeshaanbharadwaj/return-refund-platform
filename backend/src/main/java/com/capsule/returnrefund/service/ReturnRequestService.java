@@ -6,6 +6,7 @@ import com.capsule.returnrefund.dto.RefundCallbackRequest;
 import com.capsule.returnrefund.dto.RefundDecisionRequest;
 import com.capsule.returnrefund.dto.UpdateStatusRequest;
 import com.capsule.returnrefund.client.NotificationServiceClient;
+import com.capsule.returnrefund.client.FraudRiskServiceClient;
 import com.capsule.returnrefund.model.Disposition;
 import com.capsule.returnrefund.model.InspectionCondition;
 import com.capsule.returnrefund.exception.ReturnNotFoundException;
@@ -46,28 +47,38 @@ public class ReturnRequestService {
     private final ReturnRequestRepository repository;
     private final ReturnAuditTrailService auditTrailService;
     private final Optional<NotificationServiceClient> notificationServiceClient;
+    private final Optional<FraudRiskServiceClient> fraudRiskServiceClient;
     private final MeterRegistry meterRegistry;
 
     @Autowired
     public ReturnRequestService(ReturnRequestRepository repository,
                                 ReturnAuditTrailService auditTrailService,
                                 Optional<NotificationServiceClient> notificationServiceClient,
+                                Optional<FraudRiskServiceClient> fraudRiskServiceClient,
                                 MeterRegistry meterRegistry) {
         this.repository = repository;
         this.auditTrailService = auditTrailService;
         this.notificationServiceClient = notificationServiceClient;
+        this.fraudRiskServiceClient = fraudRiskServiceClient;
         this.meterRegistry = meterRegistry != null ? meterRegistry : new SimpleMeterRegistry();
     }
 
     public ReturnRequestService(ReturnRequestRepository repository,
                                 ReturnAuditTrailService auditTrailService,
                                 Optional<NotificationServiceClient> notificationServiceClient) {
-        this(repository, auditTrailService, notificationServiceClient, new SimpleMeterRegistry());
+        this(repository, auditTrailService, notificationServiceClient, Optional.empty(), new SimpleMeterRegistry());
     }
 
     public ReturnRequestService(ReturnRequestRepository repository,
                                 ReturnAuditTrailService auditTrailService) {
-        this(repository, auditTrailService, Optional.empty(), new SimpleMeterRegistry());
+        this(repository, auditTrailService, Optional.empty(), Optional.empty(), new SimpleMeterRegistry());
+    }
+
+    public ReturnRequestService(ReturnRequestRepository repository,
+                                ReturnAuditTrailService auditTrailService,
+                                Optional<NotificationServiceClient> notificationServiceClient,
+                                MeterRegistry meterRegistry) {
+        this(repository, auditTrailService, notificationServiceClient, Optional.empty(), meterRegistry);
     }
 
     /**
@@ -119,6 +130,17 @@ public class ReturnRequestService {
                 log.warn("Failed to dispatch customer notification: {}", ex.getMessage());
             }
         }
+    }
+
+    private void applyRiskAssessment(ReturnRequest returnRequest) {
+        FraudRiskServiceClient.RiskAssessment assessment = fraudRiskServiceClient == null
+                ? FraudRiskServiceClient.RiskAssessment.unscored()
+                : fraudRiskServiceClient
+                        .map(client -> client.score(returnRequest))
+                        .orElseGet(FraudRiskServiceClient.RiskAssessment::unscored);
+        returnRequest.setRiskScore(assessment.riskScore());
+        returnRequest.setRiskBand(assessment.riskBand());
+        returnRequest.setRiskFactors(assessment.riskFactors());
     }
 
     /** Create a new return request. Sets the initial stage and requested date. */
@@ -188,6 +210,9 @@ public class ReturnRequestService {
         validateStageTransition(previousStage, targetStage);
 
         existing.setStage(targetStage);
+        if (targetStage == ReturnStage.RECEIVED || targetStage == ReturnStage.INSPECTED) {
+            applyRiskAssessment(existing);
+        }
         ReturnRequest saved = repository.save(existing);
         auditTrailService.logStatusUpdated(saved, previousStage, input.getStage());
 
@@ -240,6 +265,7 @@ public class ReturnRequestService {
         existing.setDisposition(input.getDisposition());
         existing.setInspectedAt(LocalDate.now());
         existing.setStage(ReturnStage.INSPECTED);
+        applyRiskAssessment(existing);
 
         ReturnRequest saved = repository.save(existing);
         auditTrailService.logInspection(saved, previousStage);
@@ -275,6 +301,9 @@ public class ReturnRequestService {
                 pendingRow.put("amount", row.getAmount());
                 pendingRow.put("outcome", toConditionValue(row.getInspectionCondition()));
                 pendingRow.put("inspectedAt", row.getInspectedAt() != null ? row.getInspectedAt() : row.getRequestedAt());
+                pendingRow.put("riskScore", row.getRiskScore());
+                pendingRow.put("riskBand", row.getRiskBand());
+                pendingRow.put("riskFactors", row.getRiskFactors());
                 pending.add(pendingRow);
             }
 

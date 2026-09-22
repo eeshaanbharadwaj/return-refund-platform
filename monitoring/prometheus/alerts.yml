@@ -1,5 +1,22 @@
 ﻿groups:
   # =========================================================================
+  # Fraud Risk Service Alerts
+  # =========================================================================
+  - name: fraud-risk-service-alerts
+    rules:
+      # This output-distribution check is only a simple stand-in. In production,
+      # use a statistical drift test (for example PSI) over the input features.
+      - alert: HighRiskPredictionRateDrift
+        expr: (sum(increase(fraud_risk_predictions_by_band_total{service="fraud-risk-service",risk_band="HIGH"}[1h])) / clamp_min(sum(increase(fraud_risk_predictions_by_band_total{service="fraud-risk-service"}[1h])), 1)) > 3 * (sum(increase(fraud_risk_predictions_by_band_total{service="fraud-risk-service",risk_band="HIGH"}[24h])) / clamp_min(sum(increase(fraud_risk_predictions_by_band_total{service="fraud-risk-service"}[24h])), 1))
+        for: 5m
+        labels:
+          severity: warning
+          service: fraud-risk-service
+        annotations:
+          summary: "High-risk prediction proportion is above its baseline"
+          description: "The HIGH risk-band proportion over the last hour is more than 3x its 24-hour baseline."
+
+  # =========================================================================
   # Backend Service (return-refund-backend) Alerts
   # =========================================================================
   - name: backend-alerts

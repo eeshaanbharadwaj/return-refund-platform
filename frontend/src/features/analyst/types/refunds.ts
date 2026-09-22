@@ -6,6 +6,9 @@
 /** Outcome recorded by the inspector, shown to the analyst. */
 export type InspectionOutcome = 'good' | 'damaged' | 'missing_parts'
 
+/** Fraud-risk classification supplied with a scored return request. */
+export type RiskBand = 'LOW' | 'MEDIUM' | 'HIGH' | 'UNSCORED'
+
 export function inspectionOutcomeLabel(value: InspectionOutcome): string {
   switch (value) {
     case 'good':
@@ -30,6 +33,10 @@ export interface PendingRefund {
   outcome: InspectionOutcome
   /** ISO date the item was inspected. */
   inspectedAt: string
+  /** Fraud-risk details are absent until the scoring service responds. */
+  riskBand?: RiskBand | null
+  riskScore?: number | null
+  riskFactors?: string[] | null
 }
 
 /** Decision the analyst can make on a pending refund. */

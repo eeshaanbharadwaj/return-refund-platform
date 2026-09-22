@@ -2,10 +2,13 @@ package com.capsule.returnrefund;
 
 import com.capsule.returnrefund.dto.CreateReturnRequest;
 import com.capsule.returnrefund.dto.RecordInspectionRequest;
+import com.capsule.returnrefund.dto.UpdateStatusRequest;
+import com.capsule.returnrefund.client.FraudRiskServiceClient;
 import com.capsule.returnrefund.exception.ReturnNotFoundException;
 import com.capsule.returnrefund.model.RefundStatus;
 import com.capsule.returnrefund.model.ReturnRequest;
 import com.capsule.returnrefund.model.ReturnStage;
+import com.capsule.returnrefund.model.RiskBand;
 import com.capsule.returnrefund.repository.ReturnRequestRepository;
 import com.capsule.returnrefund.service.ReturnAuditTrailService;
 import com.capsule.returnrefund.service.ReturnRequestService;
@@ -128,6 +131,26 @@ class ReturnRequestServiceTest {
         assertEquals(ReturnStage.INSPECTED, result.getStage());
         verify(repository).save(existing);
         verify(auditTrailService).logInspection(existing, ReturnStage.RECEIVED);
+    }
+
+    @Test
+    void shouldPersistRiskAssessmentWhenReturnIsReceived() {
+        FraudRiskServiceClient fraudRiskServiceClient = mock(FraudRiskServiceClient.class);
+        ReturnRequestService serviceWithRisk = new ReturnRequestService(
+                repository, auditTrailService, Optional.empty(), Optional.of(fraudRiskServiceClient), meterRegistry);
+        UpdateStatusRequest update = new UpdateStatusRequest();
+        update.setStage(ReturnStage.RECEIVED);
+        when(repository.findById("1")).thenReturn(Optional.of(existing));
+        when(repository.save(any(ReturnRequest.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(fraudRiskServiceClient.score(existing)).thenReturn(
+                new FraudRiskServiceClient.RiskAssessment(72.5, RiskBand.HIGH, List.of("repeat returns")));
+
+        ReturnRequest result = serviceWithRisk.updateStatus("1", update);
+
+        assertEquals(72.5, result.getRiskScore());
+        assertEquals(RiskBand.HIGH, result.getRiskBand());
+        assertEquals(List.of("repeat returns"), result.getRiskFactors());
+        verify(fraudRiskServiceClient).score(existing);
     }
 
     @Test

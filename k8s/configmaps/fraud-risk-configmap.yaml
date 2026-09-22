@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fraud-risk-config
+  namespace: capsule
+  labels:
+    app: fraud-risk-service
+data:
+  # Pods read environment variables at startup. Update MODEL_VERSION, then restart
+  # this Deployment to select an already-available retrained model without rebuilding the service image.
+  MODEL_VERSION: "v1"

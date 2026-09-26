@@ -46,13 +46,17 @@ flowchart TB
     subgraph application[Application Layer]
         direction LR
         backend[Core Backend API]
-        feedback[Feedback Service]
     end
 
-    subgraph services[Supporting and Intelligence Layer]
+    subgraph microservices[Microservices Layer]
         direction LR
+        feedback[Feedback Service]
         notification[Notification Service]
         audit[Audit Service]
+    end
+
+    subgraph intelligence[Intelligence Layer]
+        direction LR
         fraud[Fraud-Risk Service]
     end
 
@@ -424,6 +428,13 @@ An authoritative guide to all documentation in the [`docs/`](docs/) directory:
 | [docs/devops/Ansible_Implementation_Final.md](docs/devops/Ansible_Implementation_Final.md) | DevOps | Final Ansible implementation, playbook verification, and rollback testing |
 | [docs/devops/Grafana_Implementation_Plan.md](docs/devops/Grafana_Implementation_Plan.md) | DevOps | Monitoring stack and dashboard layout design specifications |
 | [docs/devops/Grafana_Implementation_Final.md](docs/devops/Grafana_Implementation_Final.md) | DevOps | Final Grafana dashboard implementation and verification report |
+| **ITSM & ServiceNow Governance (Capsule 9)** | | |
+| [itsm/incident-management.md](itsm/incident-management.md) | ITSM | ITIL 4 Incident Management workflow, P1–P4 matrix, and escalation ladder |
+| [itsm/problem-management.md](itsm/problem-management.md) | ITSM | Problem Management process, 5 Whys RCA template, and KEDB records |
+| [itsm/change-management.md](itsm/change-management.md) | ITSM | Change Management policies, RFC templates, standard/normal/emergency CAB flows |
+| [itsm/service-catalog.md](itsm/service-catalog.md) | ITSM | ITIL Service Catalog with 5 microservice offerings and SLA commitments |
+| [itsm/integration-map.md](itsm/integration-map.md) | ITSM / SRE | Integration map connecting Capsule-8 SRE SLOs & alerts to ServiceNow ITSM |
+| [servicenow/configuration-notes.md](servicenow/configuration-notes.md) | ServiceNow | ServiceNow implementation notes with screenshot evidence across 6 categories |
 | **Demos & Walkthroughs** | | |
 | [docs/demo/demo-Docker-Monitoring.md](docs/demo/demo-Docker-Monitoring.md) | Demo | Step-by-step walkthrough for Docker monitoring, dashboards, and live alert testing |
 | [docs/demo/demo-Docker-Kubernetes-Ansible.md](docs/demo/demo-Docker-Kubernetes-Ansible.md) | Demo | End-to-end demo guide for Docker packaging, K8s manifests, and Ansible deployments |

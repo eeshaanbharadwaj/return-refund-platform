@@ -126,6 +126,10 @@ tmp/
 temp/
 .cache/
 .parcel-cache/
+__pycache__/
+*.py[cod]
+*$py.class
+
 
 # -------------------------------------------------------------------
 # Ansible

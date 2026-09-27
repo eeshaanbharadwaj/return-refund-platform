@@ -436,6 +436,8 @@ An authoritative guide to all documentation in the [`docs/`](docs/) directory:
 | [itsm/integration-map.md](itsm/integration-map.md) | ITSM / SRE | Integration map connecting Capsule-8 SRE SLOs & alerts to ServiceNow ITSM |
 | [servicenow/configuration-notes.md](servicenow/configuration-notes.md) | ServiceNow | ServiceNow implementation notes with screenshot evidence across 6 categories |
 | **Demos & Walkthroughs** | | |
+| [docs/demo/demo-itil-servicenow.md](docs/demo/demo-itil-servicenow.md) | Demo | Comprehensive presentation guide and speaker script for ITIL 4 & ServiceNow |
+| [docs/demo/demo-sre-observabillity.md](docs/demo/demo-sre-observabillity.md) | Demo | Presentation notes for SRE observability, custom metrics, and Prometheus SLOs |
 | [docs/demo/demo-Docker-Monitoring.md](docs/demo/demo-Docker-Monitoring.md) | Demo | Step-by-step walkthrough for Docker monitoring, dashboards, and live alert testing |
 | [docs/demo/demo-Docker-Kubernetes-Ansible.md](docs/demo/demo-Docker-Kubernetes-Ansible.md) | Demo | End-to-end demo guide for Docker packaging, K8s manifests, and Ansible deployments |
 | [docs/demo/demo-Microservices.md](docs/demo/demo-Microservices.md) | Demo | Walkthrough of the decoupled microservices architecture |

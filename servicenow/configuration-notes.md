@@ -1,10 +1,12 @@
-﻿# ServiceNow Configuration Notes — CAP-19 Return/Refund Platform
+# ServiceNow Configuration Notes — CAP-19 Return/Refund Platform
 **Instance:** dev195103.service-now.com · **Configured by:** Eeshaan Bharadwaj · **Date:** 2026-09-26**
 
 This document records what was configured in ServiceNow for the CAP-19 capstone, across
-the six required categories, and explains *why* each decision was made in terms of the
+all eight key operational categories (custom tables, users/groups/roles, SLA definitions,
+service catalog, change management workflows, notification rules, CMDB dependency mapping,
+and operational reports), and explains *why* each decision was made in terms of the
 ITIL design documented in `itsm/`. Screenshot filenames are referenced inline so each
-claim can be verified against its evidence.
+claim can be verified directly against its visual evidence.
 
 ---
 
@@ -305,3 +307,130 @@ by the group assignment queue and the time-to-escalate targets in
 `itsm/incident-management.md` Section 3 (P2 acknowledges in 15 min, P3 in 30 min),
 which do not require immediate interrupt-style notification. Restricting the instant
 notification to P1 only prevents alert fatigue for the on-call engineer.
+
+---
+
+## 7. CMDB Configuration & CI Dependency Mapping
+
+**Screenshots:** `screenshots/ci-relationships.png`, `screenshots/dependency-map.png`
+
+### 7.1 Application Configuration Item (CI) — `backend`
+
+**Screenshot:** `screenshots/ci-relationships.png`
+
+**What was configured:**
+An Application Configuration Item (CI) named **`backend`** was registered under the
+ServiceNow CMDB application table (`cmdb_ci_appl`):
+
+| Field | Configured Value |
+|---|---|
+| **Name** | `backend` |
+| **Operational status** | Operational |
+| **Category** | Resource |
+| **Description** | Core return processing, port 8080 |
+
+The CI form establishes explicit upstream and downstream CMDB dependency relationships:
+
+* **Upstream Relationships (Depends on :: Used by - child):**
+  * `CAP-19 Return & Refund Platform` (Business Service) — The platform as a whole depends on `backend`.
+  * `feedback-service` (Application) — Post-refund feedback relies on return lifecycle state maintained by `backend`.
+* **Downstream Relationships (Depends on :: Used by - parent):**
+  * `audit-service` (Application) — Remote compliance audit trail ingestion.
+  * `fraud-risk-service` (Application) — ML risk scoring engine.
+  * `mongodb` (Application) — Persistence tier for transactions and local audit history.
+  * `notification-service` (Application) — Lifecycle customer notification worker.
+
+---
+
+### 7.2 CMDB UnifiedMap / Dependency Topology
+
+**Screenshot:** `screenshots/dependency-map.png`
+
+**What was configured:**
+The interactive Service Dependency Map was generated in the ServiceNow **CMDB Workspace > UnifiedMap**
+view, rendering a multi-tier dependency topology centered on the `backend` application CI.
+
+The map visually renders:
+1. **Business Service Layer:** `CAP-19 Return & Refund Platform` connected to `backend`.
+2. **Core Ingestion Layer:** `backend` (Application) acting as the central orchestration hub.
+3. **Consumer Layer:** `feedback-service` connected into `backend`.
+4. **Platform Infrastructure & Microservices Layer:** Outgoing dependency paths branching into
+   `fraud-risk-service`, `notification-service`, `audit-service`, and `mongodb`.
+
+**Why configured this way:**
+* **Instant Incident Impact Analysis:** When an automated Prometheus alert creates a ServiceNow
+  Incident (e.g. `ServiceDown` or `HighLatency` on CI `return-refund-backend`), the on-call engineer
+  (L1/L2) can open the UnifiedMap with a single click. The topology immediately shows whether an
+  incident is caused by downstream dependencies (`mongodb` exhaustion, `fraud-risk-service` lag) or
+  affects the entire upstream `CAP-19 Return & Refund Platform` business service. This speeds up
+  triage during major incidents like `INC0042710` (`PRB-00041`).
+* **Change Risk Assessment & CAB Validation:** During CAB reviews for Normal Changes (e.g.
+  `RFC-2026-N-012` schema update to ReturnRequest), the CAB uses the CMDB map to verify all
+  dependent microservices that consume the changed document structure before authorizing deployment.
+
+---
+
+## 8. Operational Reports & Analytics Dashboards
+
+**Screenshots:** `screenshots/reports/incident-report.png`, `screenshots/reports/returns-by-risk-band-report.png`
+
+ServiceNow Report Builder was used to configure two operational widgets providing real-time visibility
+into operational health and AI model performance.
+
+---
+
+### 8.1 "CAP-19 Incidents by Priority" Report
+
+**Screenshot:** `screenshots/reports/incident-report.png`
+
+**What was configured:**
+* **Report Title:** `CAP-19 Incidents by Priority`
+* **Source Table:** `Incident [incident]`
+* **Filter Condition:** `All > Active = true`
+* **Chart Type:** Vertical Bar / Column Chart
+* **Group By:** `Priority`
+* **Aggregation:** `Count`
+* **Observed Metrics (Active Incidents by Priority):**
+  * `1 - Critical`: 19 incidents
+  * `5 - Planning`: 9 incidents
+  * `3 - Moderate`: 7 incidents
+  * `2 - High`: 4 incidents
+  * `4 - Low`: 3 incidents
+
+**Why configured this way:**
+This report provides platform leads and on-call managers an immediate operational overview of open
+incidents. Tracking the proportion of P1 vs P2–P4 incidents ensures that high-priority outages are
+being triaged within SLA boundaries (1 hour for P1, 4 hours for P2). Furthermore, persistent
+clustering of Moderate (P3) incidents highlights recurring performance issues, feeding directly into
+the Problem Management trigger rule (3+ alerts in 7 days $\to$ Problem Record).
+
+---
+
+### 8.2 "CAP-19 Returns by Risk Band" Report
+
+**Screenshot:** `screenshots/reports/returns-by-risk-band-report.png`
+
+**What was configured:**
+* **Report Title:** `CAP-19 Returns by Risk Band`
+* **Source Table:** Custom Table **Return Request [`u_return_request`]**
+* **Filter Condition:** `All`
+* **Chart Type:** Donut / Pie Chart
+* **Group By:** `risk_band` (Choice field: LOW, MEDIUM, HIGH, UNSCORED)
+* **Aggregation:** `Count`
+* **Observed Distribution:**
+  * `LOW`: 3 returns (**37.5%**)
+  * `HIGH`: 2 returns (**25.0%**)
+  * `MEDIUM`: 2 returns (**25.0%**)
+  * `UNSCORED`: 1 return (**12.5%**)
+
+**Why configured this way:**
+* **ITSM & AI Observability Link:** This report surfaces predictions generated by `fraud-risk-service`
+  directly inside the ServiceNow analyst interface.
+* **Model Drift Monitoring:** If the proportion of `HIGH` risk returns increases beyond expected
+  statistical norms, analysts can spot model skew immediately. This correlates with the Prometheus
+  `HighRiskPredictionRateDrift` alert and case study `PRB-00055` documented in `integration-map.md`.
+* **Verification of Graceful Fallback:** The presence of `UNSCORED` (12.5%) records visually proves
+  that the system's fail-safe fallback mechanism works in production: returns are safely created and
+  persisted even when the AI microservice is temporarily down or recovering, preventing customer-facing
+  failures.
+

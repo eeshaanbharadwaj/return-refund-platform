@@ -104,9 +104,9 @@ flowchart TD
 
 ```mermaid
 graph TD
-    A["👤 L1<br/>l1.support<br/>Triage"]
+    A["👤 L1<br/>l1.support<br/>Triage(Ticket routing)"]
     B["👤 L2<br/>l2.engineer<br/>Code fix"]
-    C["👤 L3<br/>l3.architect<br/>CAB chair"]
+    C["👤 L3<br/>l3.architect<br/>CAB chair(Change Advisory Board)"]
 
     A -->|P1: 20m| B
     B -->|P1: 45m| C

@@ -74,7 +74,7 @@ For the core `return-refund-backend`:
 
 ## 3. Microservice Mapping: SRE SLOs to ITIL SLAs
 
-This table connects the microservice SLIs/SLOs defined in [`docs/observability/SLO-SLI.md`](../docs/observability/SLO-SLI.md) to the ITIL Service Offerings in [`itsm/service-catalog.md`](service-catalog.md) and ServiceNow SLA definitions in [`servicenow/configuration-notes.md`](../servicenow/configuration-notes.md).
+This table connects the microservice SLIs/SLOs defined in [`docs/observability/SLO-SLI.md`](docs/observability/SLO-SLI.md) to the ITIL Service Offerings in [`itsm/service-catalog.md`](itsm/service-catalog.md) and ServiceNow SLA definitions in [`servicenow/configuration-notes.md`](servicenow/configuration-notes.md).
 
 | Service | SRE SLI & PromQL Expression | SRE SLO Target (`SLO-SLI.md`) | ITIL Service Offering (`service-catalog.md`) | ITIL SLA Target | ServiceNow SLA Definition & Schedule |
 |---|---|---|---|---|---|
@@ -91,7 +91,7 @@ This table connects the microservice SLIs/SLOs defined in [`docs/observability/S
 
 ## 4. Prometheus Alert → Incident Creation Workflow
 
-Every rule in [`monitoring/prometheus/alerts.yml`](../monitoring/prometheus/alerts.yml) is mapped to a specific ServiceNow Incident priority, configuration item (CI), assignment group, and SLA target.
+Every rule in [`monitoring/prometheus/alerts.yml`](monitoring/prometheus/alerts.yml) is mapped to a specific ServiceNow Incident priority, configuration item (CI), assignment group, and SLA target.
 
 ### 4.1 Prometheus Alert to Incident Mapping Table
 
@@ -232,10 +232,10 @@ sequenceDiagram
 
 | Document | Path | Integration Relevance |
 |---|---|---|
-| **SRE SLOs & SLIs** | [`docs/observability/SLO-SLI.md`](../docs/observability/SLO-SLI.md) | Authoritative PromQL expressions, 30-day targets, and burn rate definitions. |
-| **Prometheus Alerts** | [`monitoring/prometheus/alerts.yml`](../monitoring/prometheus/alerts.yml) | Exact alert triggers, severities, and metric expressions. |
-| **Incident Management** | [`itsm/incident-management.md`](incident-management.md) | P1–P4 matrix, fallback evidence, and escalation timelines. |
-| **Problem Management** | [`itsm/problem-management.md`](problem-management.md) | 5 Whys template, PRB-00041 RCA, and KEDB-00041 entry. |
-| **Change Management** | [`itsm/change-management.md`](change-management.md) | Standard/Normal/Emergency change workflows and RFC-2026-N-012 / S-047 records. |
-| **Service Catalog** | [`itsm/service-catalog.md`](service-catalog.md) | ITIL Service Offerings SVC-01 to SVC-05 and SLA targets. |
-| **ServiceNow Config Notes** | [`servicenow/configuration-notes.md`](../servicenow/configuration-notes.md) | Documentation of custom tables, roles, SLAs, catalog items, and notification rules. |
+| **SRE SLOs & SLIs** | [`docs/observability/SLO-SLI.md`](docs/observability/SLO-SLI.md) | Authoritative PromQL expressions, 30-day targets, and burn rate definitions. |
+| **Prometheus Alerts** | [`monitoring/prometheus/alerts.yml`](monitoring/prometheus/alerts.yml) | Exact alert triggers, severities, and metric expressions. |
+| **Incident Management** | [`itsm/incident-management.md`](itsm/incident-management.md) | P1–P4 matrix, fallback evidence, and escalation timelines. |
+| **Problem Management** | [`itsm/problem-management.md`](itsm/problem-management.md) | 5 Whys template, PRB-00041 RCA, and KEDB-00041 entry. |
+| **Change Management** | [`itsm/change-management.md`](itsm/change-management.md) | Standard/Normal/Emergency change workflows and RFC-2026-N-012 / S-047 records. |
+| **Service Catalog** | [`itsm/service-catalog.md`](itsm/service-catalog.md) | ITIL Service Offerings SVC-01 to SVC-05 and SLA targets. |
+| **ServiceNow Config Notes** | [`servicenow/configuration-notes.md`](servicenow/configuration-notes.md) | Documentation of custom tables, roles, SLAs, catalog items, and notification rules. |
